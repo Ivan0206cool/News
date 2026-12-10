@@ -127,12 +127,14 @@
   }
 
   // 依序朗讀多段文字；onPart(i) 在開始念第 i 段時呼叫，全部結束或中斷時呼叫 onPart(-1)
-  function speakQueue(texts, rate, button, onPart) {
+  // restart = true 時（單字發音）每按一次都從頭念；否則正在念時再按同一個按鈕 = 停止
+  function speakQueue(texts, rate, button, onPart, restart) {
     if (!("speechSynthesis" in window)) {
       alert("這個瀏覽器不支援朗讀功能");
       return;
     }
-    var toggleOff = speaking === button && button !== null;
+    // iPhone 有時念完不觸發 onend，所以要確認真的還在念，才當成「停止」
+    var toggleOff = !restart && button !== null && speaking === button && isBusy();
     var wasBusy = stopSpeech();
     if (toggleOff) { if (onPart) onPart(-1); return; }   // 再按一次 = 停止
 
@@ -171,8 +173,8 @@
     else next();
   }
 
-  function speak(text, rate, button) {
-    speakQueue([text], rate, button);
+  function speak(text, rate, button, restart) {
+    speakQueue([text], rate, button, null, restart);
   }
 
   function setSpeaking(button) {
@@ -187,7 +189,13 @@
   var audioEl = null;
 
   function stopAudio() {
-    if (audioEl) { audioEl.pause(); }
+    if (audioEl && !audioEl.paused) audioEl.pause();
+  }
+
+  function isBusy() {
+    var tts = "speechSynthesis" in window && (speechSynthesis.speaking || speechSynthesis.pending);
+    var audio = audioEl && !audioEl.paused && !audioEl.ended;
+    return !!(tts || audio);
   }
 
   function prefetchAudio(word) {
@@ -207,20 +215,29 @@
       .catch(function () { return ""; });
   }
 
-  // 有音檔就播音檔（必須在點擊當下同步呼叫 play），沒有就改用語音合成
+  // 有音檔就播音檔（必須在點擊當下同步呼叫 play），沒有就改用語音合成。每按一次都從頭念。
   function sayWord(word, button) {
     var url = audioUrls[word];
     if (url) {
-      stopSpeech();
-      if (!audioEl) audioEl = new Audio();
-      audioEl.src = url;
+      if ("speechSynthesis" in window && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
+      speechToken++;
+      if (!audioEl) {
+        audioEl = new Audio();
+        audioEl.preload = "auto";
+      }
+      if (audioEl.getAttribute("src") === url) {
+        audioEl.pause();
+        audioEl.currentTime = 0;        // 同一個字：倒回開頭，不重新下載
+      } else {
+        audioEl.src = url;
+      }
       setSpeaking(button);
       audioEl.onended = audioEl.onerror = function () { if (speaking === button) setSpeaking(null); };
       var played = audioEl.play();
-      if (played && played.catch) played.catch(function () { speak(word, 0.9, button); });
+      if (played && played.catch) played.catch(function () { speak(word, 0.9, button, true); });
       return;
     }
-    speak(word, 0.9, button);
+    speak(word, 0.9, button, true);
     prefetchAudio(word);   // 下次就有音檔可用
   }
 
