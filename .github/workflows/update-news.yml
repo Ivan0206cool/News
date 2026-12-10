@@ -11,6 +11,8 @@ on:
       - scripts/fetch_news.py
       - docs/**
       - "!docs/data/news.json"
+      - functions/**
+      - lib/**
       - .github/workflows/update-news.yml
 
 permissions:

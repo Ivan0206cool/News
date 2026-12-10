@@ -7,6 +7,9 @@
   var VOCAB_KEY = "vocab";
   var LEVEL_KEY = "englishLevel";
   var WORD_RE = /[A-Za-z]+(?:['’-][A-Za-z]+)*/g;
+  var ARTICLE_API = "api/article?url=";
+  // 可以在 App 內閱讀全文的網站，要跟 lib/extract.js 的 ALLOWED_HOSTS 一致
+  var READER_HOSTS = ["bbc.co.uk", "bbc.com", "npr.org", "aljazeera.com", "dw.com", "taipeitimes.com", "newsinlevels.com"];
 
   var h;                 // app.js 提供的工具函式 { el, timeAgo, fullTime, isHttp }
   var shards = {};       // 已載入的字典分檔：letter -> Promise<object>
@@ -79,41 +82,146 @@
   }
 
   // ---------- 朗讀 ----------
+  // iPhone Safari 的注意事項：
+  //  1. 第一次 speak() 必須在使用者點擊的當下同步呼叫，不能放在 setTimeout / fetch 之後
+  //  2. cancel() 之後立刻 speak() 有時會被吞掉，所以只在真的正在念時才 cancel，並稍等一下再念
+  //  3. utterance 物件要保留參照，否則可能被回收而不觸發 onend
+  //  4. 手機靜音模式會讓網頁語音沒有聲音（單字發音改用音檔，不受影響）
 
   var voice = null;
+  var speechToken = 0;
+  var keepAlive = [];
+
   function pickVoice() {
     if (!("speechSynthesis" in window)) return;
-    var voices = speechSynthesis.getVoices();
-    voice = voices.filter(function (v) { return /^en[-_]US/i.test(v.lang); })[0] ||
-      voices.filter(function (v) { return /^en/i.test(v.lang); })[0] || null;
+    var voices = speechSynthesis.getVoices().filter(function (v) { return /^en[-_]/i.test(v.lang); });
+    voice = voices.filter(function (v) { return /^en[-_]US/i.test(v.lang) && v.localService; })[0] ||
+      voices.filter(function (v) { return /^en[-_]US/i.test(v.lang); })[0] ||
+      voices[0] || null;
   }
   if ("speechSynthesis" in window) {
     pickVoice();
-    speechSynthesis.addEventListener && speechSynthesis.addEventListener("voiceschanged", pickVoice);
+    if (speechSynthesis.addEventListener) speechSynthesis.addEventListener("voiceschanged", pickVoice);
   }
 
-  function speak(text, rate, button) {
+  // 長段落切成句子，避免部分瀏覽器念太長會中斷
+  function splitForSpeech(text) {
+    var parts = [];
+    (text.match(/[^.!?]+[.!?]+["”’)]*\s*|[^.!?]+$/g) || [text]).forEach(function (sentence) {
+      var t = sentence.trim();
+      if (!t) return;
+      var last = parts[parts.length - 1];
+      if (last && last.length + t.length < 220) parts[parts.length - 1] = last + " " + t;
+      else parts.push(t);
+    });
+    return parts;
+  }
+
+  function stopSpeech() {
+    speechToken++;
+    stopAudio();
+    var busy = "speechSynthesis" in window && (speechSynthesis.speaking || speechSynthesis.pending);
+    if (busy) speechSynthesis.cancel();
+    setSpeaking(null);
+    return busy;
+  }
+
+  // 依序朗讀多段文字；onPart(i) 在開始念第 i 段時呼叫，全部結束或中斷時呼叫 onPart(-1)
+  function speakQueue(texts, rate, button, onPart) {
     if (!("speechSynthesis" in window)) {
       alert("這個瀏覽器不支援朗讀功能");
       return;
     }
-    var wasThis = speaking === button && speechSynthesis.speaking;
-    speechSynthesis.cancel();
-    setSpeaking(null);
-    if (wasThis) return;                           // 再按一次 = 停止
-    var u = new SpeechSynthesisUtterance(text);
-    u.lang = "en-US";
-    if (voice) u.voice = voice;
-    u.rate = rate || 1;
-    u.onend = u.onerror = function () { if (speaking === button) setSpeaking(null); };
+    var toggleOff = speaking === button && button !== null;
+    var wasBusy = stopSpeech();
+    if (toggleOff) { if (onPart) onPart(-1); return; }   // 再按一次 = 停止
+
+    var queue = [];
+    texts.forEach(function (text, index) {
+      splitForSpeech(text).forEach(function (chunk) { queue.push({ text: chunk, index: index }); });
+    });
+    var token = speechToken;
+    var i = 0;
     setSpeaking(button);
-    speechSynthesis.speak(u);
+
+    function finish() {
+      if (token !== speechToken) return;
+      setSpeaking(null);
+      if (onPart) onPart(-1);
+    }
+
+    function next() {
+      if (token !== speechToken) return;
+      if (i >= queue.length) { finish(); return; }
+      var item = queue[i++];
+      var u = new SpeechSynthesisUtterance(item.text);
+      u.lang = "en-US";
+      if (voice) u.voice = voice;
+      u.rate = rate || 1;
+      u.onend = next;
+      u.onerror = finish;
+      keepAlive.push(u);
+      if (keepAlive.length > 50) keepAlive.shift();
+      if (onPart) onPart(item.index);
+      if (speechSynthesis.paused) speechSynthesis.resume();
+      speechSynthesis.speak(u);
+    }
+
+    if (wasBusy) setTimeout(next, 150);
+    else next();
+  }
+
+  function speak(text, rate, button) {
+    speakQueue([text], rate, button);
   }
 
   function setSpeaking(button) {
     if (speaking) speaking.classList.remove("is-speaking");
     speaking = button;
     if (button) button.classList.add("is-speaking");
+  }
+
+  // ---------- 單字真人發音（音檔，靜音模式也能播放） ----------
+
+  var audioUrls = {};   // word -> 音檔網址；"" 表示查過但沒有
+  var audioEl = null;
+
+  function stopAudio() {
+    if (audioEl) { audioEl.pause(); }
+  }
+
+  function prefetchAudio(word) {
+    if (word in audioUrls) return Promise.resolve(audioUrls[word]);
+    audioUrls[word] = "";
+    return fetch("https://api.dictionaryapi.dev/api/v2/entries/en/" + encodeURIComponent(word))
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (data) {
+        var urls = [];
+        (Array.isArray(data) ? data : []).forEach(function (entry) {
+          (entry.phonetics || []).forEach(function (ph) { if (ph.audio) urls.push(ph.audio); });
+        });
+        var url = urls.filter(function (u) { return /-us\.mp3$/.test(u); })[0] || urls[0] || "";
+        audioUrls[word] = /^https:\/\//.test(url) ? url : "";
+        return audioUrls[word];
+      })
+      .catch(function () { return ""; });
+  }
+
+  // 有音檔就播音檔（必須在點擊當下同步呼叫 play），沒有就改用語音合成
+  function sayWord(word, button) {
+    var url = audioUrls[word];
+    if (url) {
+      stopSpeech();
+      if (!audioEl) audioEl = new Audio();
+      audioEl.src = url;
+      setSpeaking(button);
+      audioEl.onended = audioEl.onerror = function () { if (speaking === button) setSpeaking(null); };
+      var played = audioEl.play();
+      if (played && played.catch) played.catch(function () { speak(word, 0.9, button); });
+      return;
+    }
+    speak(word, 0.9, button);
+    prefetchAudio(word);   // 下次就有音檔可用
   }
 
   // ---------- 生字本 ----------
@@ -184,8 +292,9 @@
 
       var entry = res.entry;
       var phonetic = entry[0], meaning = entry[1], rank = entry[2], lemma = entry[3];
+      prefetchAudio(res.word);
       var speakBtn = h.el("button", { type: "button", className: "pill", text: "🔊 發音" });
-      speakBtn.addEventListener("click", function () { speak(res.word, 0.9, speakBtn); });
+      speakBtn.addEventListener("click", function () { sayWord(res.word, speakBtn); });
 
       var saved = hasWord(res.word);
       var saveBtn = h.el("button", { type: "button", className: "pill pill-accent", text: saved ? "★ 已收藏" : "☆ 加入生字本" });
@@ -261,6 +370,143 @@
     });
   }
 
+  // ---------- 閱讀全文 ----------
+
+  var articles = {};   // url -> Promise<{ title, paragraphs }>
+  var reader = null;
+
+  function canRead(url) {
+    try {
+      var host = new URL(url).hostname;
+      return READER_HOSTS.some(function (d) { return host === d || host.slice(-(d.length + 1)) === "." + d; });
+    } catch (e) { return false; }
+  }
+
+  function loadArticle(url) {
+    if (!articles[url]) {
+      articles[url] = fetch(ARTICLE_API + encodeURIComponent(url))
+        .then(function (r) {
+          return r.json().catch(function () { return {}; }).then(function (data) {
+            if (!r.ok || !data.paragraphs) {
+              delete articles[url];
+              throw new Error(data.message || "讀取失敗（" + r.status + "）");
+            }
+            return data;
+          });
+        }, function () {
+          delete articles[url];
+          throw new Error("沒有網路連線");
+        });
+    }
+    return articles[url];
+  }
+
+  function closeReader(fromHistory) {
+    if (!reader || reader.hidden) return;
+    stopSpeech();
+    closeSheet();
+    reader.hidden = true;
+    document.body.classList.remove("reader-open");
+    if (!fromHistory && history.state && history.state.reader) history.back();
+  }
+
+  window.addEventListener("popstate", function () { closeReader(true); });
+
+  function openReader(item, link) {
+    if (!reader) {
+      reader = h.el("div", { className: "reader", role: "dialog", "aria-modal": "true", "aria-label": "閱讀全文", hidden: "" });
+      document.body.appendChild(reader);
+    }
+    stopSpeech();
+    reader.hidden = false;
+    reader.scrollTop = 0;
+    document.body.classList.add("reader-open");
+    if (!(history.state && history.state.reader)) history.pushState({ reader: true }, "");
+
+    var context = function () { return { text: item.title, link: link }; };
+    var onWord = function (w) { showWord(w, context()); };
+
+    var closeBtn = h.el("button", { type: "button", className: "reader-close", "aria-label": "關閉", text: "✕" });
+    closeBtn.addEventListener("click", function () { closeReader(false); });
+
+    var readAll = h.el("button", { type: "button", className: "pill pill-accent", text: "🔊 全文朗讀" });
+    var slow = h.el("button", { type: "button", className: "pill", "aria-pressed": "false", text: "🐢 慢速" });
+    slow.addEventListener("click", function () {
+      var on = slow.getAttribute("aria-pressed") !== "true";
+      slow.setAttribute("aria-pressed", String(on));
+      slow.classList.toggle("is-speaking", on);
+    });
+    var rate = function () { return slow.getAttribute("aria-pressed") === "true" ? 0.7 : 1; };
+
+    var original = h.el("a", { className: "pill", href: link, target: "_blank", rel: "noopener noreferrer", text: "原文 ↗" });
+    var translate = h.el("a", {
+      className: "pill", target: "_blank", rel: "noopener noreferrer", text: "翻譯 ↗",
+      href: "https://translate.google.com/translate?sl=en&tl=zh-TW&u=" + encodeURIComponent(link)
+    });
+
+    var bar = h.el("div", { className: "reader-bar" }, [
+      closeBtn,
+      h.el("div", { className: "reader-tools" }, [readAll, slow, original, translate])
+    ]);
+
+    var title = h.el("h1", { className: "reader-title en-text" });
+    title.appendChild(wordify(item.title, "", onWord));
+    var body = h.el("div", { className: "reader-body" }, [
+      h.el("p", { className: "sheet-loading", text: "正在載入全文…" })
+    ]);
+    var hint = h.el("p", { className: "reader-hint", text: "點任何單字查中文；虛線底線是較難的字。朗讀沒有聲音時，請確認手機沒有開啟靜音模式。" });
+
+    var article = h.el("article", { className: "reader-article container" }, [
+      h.el("div", { className: "card-meta" }, [
+        h.el("span", { className: "badge", text: item.source }),
+        h.el("span", { className: "badge badge-en", text: "EN" })
+      ]),
+      title,
+      hint,
+      body
+    ]);
+    reader.replaceChildren(bar, article);
+    markHard(title);
+
+    loadArticle(link).then(function (data) {
+      if (reader.hidden) return;
+      var paras = [];
+      var nodes = data.paragraphs.map(function (text, index) {
+        var play = h.el("button", { type: "button", className: "para-play", "aria-label": "朗讀這一段", text: "▶" });
+        var p = h.el("p", { className: "reader-p en-text" }, [play]);
+        p.appendChild(wordify(text, "", onWord));
+        play.addEventListener("click", function () {
+          speakQueue([text], rate(), play, function (i) { highlight(i === -1 ? -1 : index); });
+        });
+        paras.push(p);
+        return p;
+      });
+      nodes.push(h.el("p", { className: "reader-source" }, [
+        document.createTextNode("內容來源："),
+        h.el("a", { href: link, target: "_blank", rel: "noopener noreferrer", text: item.source + " 原文" }),
+        document.createTextNode("。版權屬於原始媒體。")
+      ]));
+      body.replaceChildren.apply(body, nodes);
+      markHard(body);
+
+      function highlight(index) {
+        paras.forEach(function (p, i) { p.classList.toggle("is-reading", i === index); });
+        if (index >= 0) paras[index].scrollIntoView({ block: "center", behavior: "smooth" });
+      }
+      readAll.onclick = function () {
+        speakQueue(data.paragraphs, rate(), readAll, highlight);
+      };
+    }).catch(function (err) {
+      if (reader.hidden) return;
+      body.replaceChildren(
+        h.el("p", { className: "sheet-empty", text: "無法在 App 內顯示全文：" + err.message }),
+        h.el("a", { className: "pill pill-accent", href: link, target: "_blank", rel: "noopener noreferrer", text: "改到原網站閱讀 ↗" })
+      );
+      readAll.onclick = function () { speak(item.title, rate(), readAll); };
+    });
+    readAll.onclick = function () { speak(item.title, rate(), readAll); };
+  }
+
   // ---------- 英文新聞卡片 ----------
 
   function preferredLevel() {
@@ -295,12 +541,15 @@
     setLinks();
 
     var readBtn = h.el("button", { type: "button", className: "pill", text: "🔊 朗讀" });
-    var slowBtn = h.el("button", { type: "button", className: "pill", text: "🐢 慢速" });
     var readText = function () { return item.title + ". " + (current.summary || "").replace(/…$/, ""); };
     readBtn.addEventListener("click", function () { speak(readText(), 1, readBtn); });
-    slowBtn.addEventListener("click", function () { speak(readText(), 0.7, slowBtn); });
 
-    var tools = [readBtn, slowBtn, original, translate];
+    var fullBtn = h.el("button", { type: "button", className: "pill pill-accent", text: "📖 閱讀全文" });
+    fullBtn.addEventListener("click", function () { openReader(item, current.link); });
+    var setFull = function () { fullBtn.hidden = !canRead(current.link); };
+    setFull();
+
+    var tools = [fullBtn, readBtn, original, translate];
 
     var levelBar = null;
     if (levels && levels.length > 1) {
@@ -319,6 +568,7 @@
           });
           fillSummary();
           setLinks();
+          setFull();
         });
         levelBar.appendChild(b);
       });
@@ -370,9 +620,11 @@
     }
     nodes.push(intro);
 
+    list.slice(0, 30).forEach(function (v) { prefetchAudio(v.w); });
+
     list.forEach(function (v) {
       var speakBtn = h.el("button", { type: "button", className: "pill", text: "🔊" , "aria-label": "發音" });
-      speakBtn.addEventListener("click", function () { speak(v.w, 0.9, speakBtn); });
+      speakBtn.addEventListener("click", function () { sayWord(v.w, speakBtn); });
       var removeBtn = h.el("button", { type: "button", className: "pill", text: "移除" });
       removeBtn.addEventListener("click", function () {
         saveVocab(getVocab().filter(function (x) { return x.w !== v.w; }));

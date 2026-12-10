@@ -20,15 +20,23 @@
 
 「英文」分頁裡的新聞有這些學習功能：
 
+- **閱讀全文**：在 App 內打開整篇英文文章，全文都能逐字查詢、逐段或全文朗讀（The Guardian 拒絕自動程式讀取，只能開原文）
 - **點任何單字查中文**：顯示音標、繁體中文解釋、難度（常用／中級／進階），變化形會自動找到原形（went → go）
 - **難字標示**：不在最常用 3000 字裡的單字會加上虛線底線
-- **朗讀**：用手機內建的英文語音念出標題和摘要，也可以慢速
+- **朗讀**：用手機內建的英文語音朗讀，也可以慢速。iPhone 開啟靜音模式時網頁語音不會有聲音
+- **單字發音**：優先使用 [Free Dictionary API](https://dictionaryapi.dev/) 的真人錄音，靜音模式也能播放
 - **難度切換**：News in Levels 的新聞可以切換 1、2、3 級，選擇會被記住
 - **翻譯**：用 Google 翻譯開啟全文的中文版
 - **生字本**：收藏的單字存在瀏覽器裡（右上角 ★），附上出處標題，可以遮住中文自我測驗
 
 字典資料來自 [ECDICT](https://github.com/skywind3000/ECDICT)（MIT 授權），由 `scripts/build_dict.py` 轉成繁體中文，
 放在 `docs/data/dict/`，查字時只載入需要的字母分檔。
+
+### 閱讀全文怎麼運作
+
+`functions/api/article.js` 是 Cloudflare Pages Function。點「閱讀全文」時，它才去抓那一篇文章，
+用 `lib/extract.js` 取出內文段落後回傳，並在 Cloudflare 快取 1 小時。文章不會存進 repo。
+只接受 `lib/extract.js` 裡 `ALLOWED_HOSTS` 名單內的網站；新增網站時，`docs/learn.js` 的 `READER_HOSTS` 也要一起改。
 
 ## 專案結構
 
@@ -38,6 +46,8 @@ scripts/fetch_news.py           抓取並合併 RSS，輸出 docs/data/news.json
 scripts/make_icons.py           產生 App 圖示（需要 Pillow）
 scripts/build_dict.py           把 ECDICT 轉成繁體中文字典（需要 opencc-python-reimplemented）
 promo/                          使用說明圖（不會部署到網站）
+functions/api/article.js        閱讀全文 API（Cloudflare Pages Function）
+lib/extract.js                  從新聞網頁擷取內文段落
 docs/                           網站本體（純 HTML / CSS / JS，不需要建置）
   index.html  style.css  app.js
   learn.js                      英文學習功能（查字、朗讀、生字本）

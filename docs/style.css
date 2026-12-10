@@ -41,6 +41,8 @@
 
 * { box-sizing: border-box; }
 
+[hidden] { display: none !important; }
+
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
@@ -609,3 +611,110 @@ mark {
 :root[data-theme="dark"] .tag-easy { background: #14532d; color: #bbf7d0; }
 :root[data-theme="dark"] .tag-mid { background: #713f12; color: #fef08a; }
 :root[data-theme="dark"] .tag-hard { background: #7f1d1d; color: #fecaca; }
+
+/* ===================== 閱讀全文 ===================== */
+
+body.reader-open { overflow: hidden; }
+
+.reader {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--surface);
+}
+
+.reader-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(10px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left));
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.reader-close {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--chip);
+  color: var(--text);
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.reader-tools {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.reader-tools::-webkit-scrollbar { display: none; }
+
+.reader-article {
+  max-width: 720px;
+  padding-top: 20px;
+  padding-bottom: max(40px, env(safe-area-inset-bottom));
+}
+
+.reader-title {
+  margin: 10px 0 8px;
+  font-size: 1.6rem;
+  line-height: 1.3;
+}
+
+.reader-hint {
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 0.85rem;
+}
+
+.reader-p {
+  position: relative;
+  margin: 0 0 1em;
+  padding: 4px 6px 4px 34px;
+  border-radius: 8px;
+  font-size: 1.12rem;
+  line-height: 1.75;
+  transition: background 0.2s;
+}
+
+.reader-p.is-reading { background: var(--accent-soft); }
+
+.para-play {
+  position: absolute;
+  left: 2px;
+  top: 7px;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+
+.para-play.is-speaking {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.reader-source {
+  margin-top: 24px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.reader-source a { color: inherit; }

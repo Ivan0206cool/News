@@ -34,6 +34,9 @@ EASY_RANK = 3000     # 詞頻排名在這之內算「常用字」，網頁上不
 MAX_LINES = 3        # 每個字最多幾行解釋
 MAX_LINE_LEN = 60
 
+# ECDICT 沒有中文解釋、也沒有標原形的不規則變化，手動補上
+EXTRA_FORMS = {"am": "be", "are": "be", "were": "be", "was": "be", "is": "be", "been": "be", "being": "be"}
+
 WORD_RE = re.compile(r"^[a-z]+(?:-[a-z]+)?$")
 cc = OpenCC("s2twp")  # 簡體 → 台灣繁體（含用語轉換，例如 软件 → 軟體）
 
@@ -65,7 +68,14 @@ def main() -> int:
     with open(sys.argv[1], encoding="utf-8") as f:
         for row in csv.DictReader(f):
             word = row["word"]
-            if not WORD_RE.match(word) or not row["translation"].strip():
+            if not WORD_RE.match(word):
+                continue
+            if not row["translation"].strip():
+                # 沒有中文解釋的變化形（exchange 裡有「0:原形」），記下原形就好
+                for part in row["exchange"].split("/"):
+                    kind, _, lemma = part.partition(":")
+                    if kind == "0" and WORD_RE.match(lemma) and lemma != word:
+                        forms.setdefault(word, lemma)
                 continue
             rank = rank_of(row)
             tags = set(row["tag"].split())
@@ -79,7 +89,12 @@ def main() -> int:
                 if kind and kind in "pdi3srt" and WORD_RE.match(form) and form != word:
                     forms.setdefault(form, word)
 
+    for form, lemma in EXTRA_FORMS.items():
+        forms.setdefault(form, lemma)
+
     for form, lemma in forms.items():
+        if isinstance(entries.get(lemma), str):   # 原形本身也只是變化形時，直接指到最終原形
+            lemma = entries[lemma]
         if form in entries:
             entries[form].append(lemma)  # 本身就是字典字（例如 left）時保留自己的解釋，再記下原形
         else:
