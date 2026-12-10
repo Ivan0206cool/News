@@ -1,12 +1,14 @@
 // Service worker：讓網站可以安裝成 App，並在沒有網路時顯示上次讀到的新聞。
 // 一律「網路優先」：有網路時永遠拿最新版本，失敗時才用快取，所以不會卡在舊版網頁。
 
-var CACHE = "news-v1";
+var CACHE = "news-v2";
 var SHELL = [
   "./",
   "index.html",
   "style.css",
   "app.js",
+  "learn.js",
+  "data/dict/easy.json",
   "manifest.webmanifest",
   "favicon.svg",
   "icons/icon-192.png",

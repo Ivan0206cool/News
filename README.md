@@ -6,8 +6,9 @@
 
 ## 功能
 
-- **17 個來源**：中央社、自由時報、公視新聞、Yahoo 新聞、ETtoday、BBC 中文、德國之聲、法廣 RFI、科技新報、iThome
-- **分類分頁**：即時、政治、國際、財經、科技、體育、娛樂
+- **中文來源**：中央社、自由時報、公視新聞、Yahoo 新聞、ETtoday、BBC 中文、德國之聲、法廣 RFI、科技新報、iThome
+- **英文來源**：BBC News、The Guardian、NPR、Al Jazeera、DW English、Taipei Times、News in Levels（英文學習者專用，分 3 個難度）
+- **分類分頁**：即時、政治、國際、英文、財經、科技、體育、娛樂
 - **來源篩選**：點來源標籤可以隱藏或顯示，設定會記在瀏覽器裡
 - **搜尋**：即時搜尋標題與摘要，符合的文字會標示出來（按 `/` 可直接跳到搜尋框）
 - **深色模式**：預設跟隨系統，也可以手動切換
@@ -15,18 +16,35 @@
 - **自動更新**：GitHub Actions 每小時抓一次新聞；網頁開著時每 10 分鐘重新讀取
 - 保留最近 72 小時的新聞，某個來源暫時抓不到時，已抓到的新聞不會消失
 
+## 用英文新聞學英文
+
+「英文」分頁裡的新聞有這些學習功能：
+
+- **點任何單字查中文**：顯示音標、繁體中文解釋、難度（常用／中級／進階），變化形會自動找到原形（went → go）
+- **難字標示**：不在最常用 3000 字裡的單字會加上虛線底線
+- **朗讀**：用手機內建的英文語音念出標題和摘要，也可以慢速
+- **難度切換**：News in Levels 的新聞可以切換 1、2、3 級，選擇會被記住
+- **翻譯**：用 Google 翻譯開啟全文的中文版
+- **生字本**：收藏的單字存在瀏覽器裡（右上角 ★），附上出處標題，可以遮住中文自我測驗
+
+字典資料來自 [ECDICT](https://github.com/skywind3000/ECDICT)（MIT 授權），由 `scripts/build_dict.py` 轉成繁體中文，
+放在 `docs/data/dict/`，查字時只載入需要的字母分檔。
+
 ## 專案結構
 
 ```
 feeds.json                      新聞來源設定（名稱、分類、RSS 網址）
 scripts/fetch_news.py           抓取並合併 RSS，輸出 docs/data/news.json（只用標準函式庫）
 scripts/make_icons.py           產生 App 圖示（需要 Pillow）
+scripts/build_dict.py           把 ECDICT 轉成繁體中文字典（需要 opencc-python-reimplemented）
 promo/                          使用說明圖（不會部署到網站）
 docs/                           網站本體（純 HTML / CSS / JS，不需要建置）
   index.html  style.css  app.js
+  learn.js                      英文學習功能（查字、朗讀、生字本）
   manifest.webmanifest  sw.js   App 設定與離線快取
   icons/  favicon.svg           圖示
   data/news.json                抓下來的新聞資料
+  data/dict/                    英漢字典（a.json … z.json）與常用字清單 easy.json
 .github/workflows/update-news.yml  每小時自動更新新聞
 ```
 

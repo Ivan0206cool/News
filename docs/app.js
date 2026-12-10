@@ -4,8 +4,9 @@
   var DATA_URL = "data/news.json";
   var PAGE_SIZE = 30;
   var REFRESH_MS = 10 * 60 * 1000; // 每 10 分鐘重新讀取一次資料
-  var CATEGORY_ORDER = ["即時", "政治", "國際", "財經", "科技", "體育", "娛樂"];
+  var CATEGORY_ORDER = ["即時", "政治", "國際", "英文", "財經", "科技", "體育", "娛樂"];
   var ALL = "全部";
+  var VOCAB = "生字本";
 
   var state = {
     items: [],
@@ -25,7 +26,8 @@
     empty: $("empty"),
     more: $("more"),
     search: $("search"),
-    theme: $("theme-toggle")
+    theme: $("theme-toggle"),
+    vocabBtn: $("vocab-btn")
   };
 
   // ---------- 工具 ----------
@@ -88,8 +90,9 @@
   function matchesQuery(item) {
     if (!state.query) return true;
     var q = state.query.toLowerCase();
-    return item.title.toLowerCase().indexOf(q) !== -1 ||
-      (item.summary || "").toLowerCase().indexOf(q) !== -1;
+    var texts = [item.title, item.summary || ""];
+    (item.levels || []).forEach(function (l) { texts.push(l.summary || ""); });
+    return texts.some(function (t) { return t.toLowerCase().indexOf(q) !== -1; });
   }
 
   function filtered() {
@@ -104,6 +107,7 @@
     var present = new Set(state.items.map(function (i) { return i.category; }));
     var cats = [ALL].concat(CATEGORY_ORDER.filter(function (c) { return present.has(c); }));
     present.forEach(function (c) { if (cats.indexOf(c) === -1) cats.push(c); });
+    cats.push(VOCAB);
     if (cats.indexOf(state.category) === -1) state.category = ALL;
 
     els.categories.replaceChildren();
@@ -114,7 +118,7 @@
         className: "tab",
         role: "tab",
         "aria-selected": String(c === state.category),
-        text: c
+        text: c === VOCAB ? "★ 生字本" + (window.Learn && Learn.vocabCount() ? " " + Learn.vocabCount() : "") : c
       });
       btn.addEventListener("click", function () {
         state.category = c;
@@ -157,6 +161,7 @@
   }
 
   function card(item) {
+    if (item.lang === "en" && window.Learn) return Learn.renderCard(item, state.query);
     var link = el("a", { href: item.link, target: "_blank", rel: "noopener noreferrer" });
     link.appendChild(highlight(item.title, state.query));
 
@@ -209,6 +214,17 @@
 
   function render() {
     renderCategories();
+    var vocab = state.category === VOCAB;
+    els.vocabBtn.setAttribute("aria-pressed", String(vocab));
+    document.body.classList.toggle("view-vocab", vocab);
+    if (vocab) {
+      els.sources.replaceChildren();
+      els.meta.textContent = "";
+      els.empty.hidden = true;
+      els.more.hidden = true;
+      if (window.Learn) Learn.renderVocab(els.list);
+      return;
+    }
     renderSources();
     renderList();
   }
@@ -227,7 +243,8 @@
       .then(function (data) {
         state.items = (data.items || []).filter(function (i) { return i.title && isHttp(i.link); });
         state.updated = data.updated || null;
-        render();
+        if (state.category === VOCAB) renderCategories();  // 生字本頁面不要被自動更新打斷
+        else render();
       })
       .catch(function (err) {
         els.meta.textContent = "無法載入新聞資料（" + err.message + "）。如果是直接開啟檔案，請改用本機伺服器，見 README。";
@@ -242,7 +259,13 @@
     searchTimer = setTimeout(function () {
       state.query = els.search.value.trim();
       state.shown = PAGE_SIZE;
-      renderList();
+      if (state.category === VOCAB) {
+        state.category = ALL;
+        history.replaceState(null, "", location.pathname + location.search);
+        render();
+      } else {
+        renderList();
+      }
     }, 150);
   });
 
@@ -275,6 +298,14 @@
   if (darkQuery.addEventListener) darkQuery.addEventListener("change", syncThemeColor);
   syncThemeColor();
 
+  els.vocabBtn.addEventListener("click", function () {
+    location.hash = "#" + encodeURIComponent(VOCAB);
+    window.scrollTo(0, 0);
+  });
+
+  // 收藏或移除單字時更新分頁上的數字
+  document.addEventListener("vocabchange", renderCategories);
+
   window.addEventListener("hashchange", function () {
     state.category = decodeURIComponent(location.hash.slice(1)) || ALL;
     state.shown = PAGE_SIZE;
@@ -288,6 +319,8 @@
       els.search.focus();
     }
   });
+
+  if (window.Learn) Learn.init({ el: el, timeAgo: timeAgo, fullTime: fullTime, isHttp: isHttp });
 
   load();
   setInterval(load, REFRESH_MS);

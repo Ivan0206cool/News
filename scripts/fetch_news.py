@@ -26,7 +26,8 @@ USER_AGENT = "Mozilla/5.0 (compatible; NewsAggregator/1.0)"
 TIMEOUT = 20          # 每個來源的逾時秒數
 KEEP_HOURS = 72       # 保留多久以內的新聞
 MAX_ITEMS = 1500      # news.json 最多保留幾則
-SUMMARY_LEN = 150     # 摘要最多幾個字
+SUMMARY_LEN = 150     # 中文摘要最多幾個字
+SUMMARY_LEN_EN = 320  # 英文摘要最多幾個字元（英文同樣內容需要比較多字元）
 
 # 仍然完整驗證憑證，只是關掉 Python 3.13 新增的「嚴格模式」，
 # 因為有些新聞網站（例如公視）的憑證少了 Subject Key Identifier 欄位。
@@ -36,6 +37,8 @@ SSL_CONTEXT.verify_flags &= ~getattr(ssl, "VERIFY_X509_STRICT", 0)
 TAG_RE = re.compile(r"<[^>]+>")
 IMG_RE = re.compile(r"<img[^>]+src=[\"']([^\"']+)[\"']", re.I)
 SPACE_RE = re.compile(r"\s+")
+LEVEL_RE = re.compile(r"\s*[–—-]\s*level\s*(\d)\s*$", re.I)        # News in Levels 標題結尾
+LEADING_STAMP_RE = re.compile(r"^\d{1,2}-\d{1,2}-\d{4}\s+\d{1,2}:\d{2}\s+")  # 摘要開頭的日期
 DATE_ONLY_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
 TAIWAN_TZ = timezone(timedelta(hours=8))
 
@@ -60,12 +63,16 @@ def text_of(el: ET.Element, *names: str) -> str:
     return ""
 
 
-def clean_text(raw: str) -> str:
+def clean_text(raw: str, limit: int = SUMMARY_LEN) -> str:
     text = html.unescape(TAG_RE.sub(" ", raw or ""))
     text = SPACE_RE.sub(" ", text).strip()
     text = text.replace("[…]", "").replace("[...]", "").strip()
-    if len(text) > SUMMARY_LEN:
-        text = text[:SUMMARY_LEN].rstrip() + "…"
+    text = LEADING_STAMP_RE.sub("", text)
+    if len(text) > limit:
+        cut = text[:limit]
+        if " " in cut and limit == SUMMARY_LEN_EN:
+            cut = cut.rsplit(" ", 1)[0]  # 英文不要從單字中間切斷
+        text = cut.rstrip() + "…"
     return text
 
 
@@ -109,9 +116,11 @@ def find_image(item: ET.Element, *html_blobs: str) -> str:
 def parse_feed(data: bytes, feed: dict, fetched_at: datetime) -> list[dict]:
     root = ET.fromstring(data)
     items = [el for el in root.iter() if local(el.tag) in ("item", "entry")]
+    lang = feed.get("lang", "zh")
+    summary_len = SUMMARY_LEN_EN if lang == "en" else SUMMARY_LEN
     results = []
     for index, it in enumerate(items):
-        title = clean_text(text_of(it, "title"))
+        title = clean_text(text_of(it, "title"), limit=1000)
 
         link = text_of(it, "link")
         if not link:  # Atom: <link rel="alternate" href="..."/>
@@ -148,14 +157,37 @@ def parse_feed(data: bytes, feed: dict, fetched_at: datetime) -> list[dict]:
         results.append({
             "title": title,
             "link": link,
-            "summary": clean_text(desc_raw or content_raw),
+            "summary": clean_text(desc_raw or content_raw, limit=summary_len),
             "image": image if is_http(image) else "",
             "source": feed["source"],
             "category": feed["category"],
+            "lang": lang,
             "published": published.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "_guessed": guessed,
         })
-    return results
+    return merge_levels(results)
+
+
+def merge_levels(items: list[dict]) -> list[dict]:
+    """把同一則新聞的不同難度（標題結尾「– level 1/2/3」）合併成一則，附上 levels 清單。"""
+    groups: dict[str, dict] = {}
+    out = []
+    for item in items:
+        m = LEVEL_RE.search(item["title"])
+        if not m:
+            out.append(item)
+            continue
+        base = LEVEL_RE.sub("", item["title"])
+        level = {"level": int(m.group(1)), "link": item["link"], "summary": item["summary"]}
+        if base not in groups:
+            groups[base] = dict(item, title=base, levels=[])
+            out.append(groups[base])
+        groups[base]["levels"].append(level)
+    for group in groups.values():
+        group["levels"].sort(key=lambda l: l["level"])
+        first = group["levels"][0]          # 預設顯示最簡單的程度，連結也以它為準（去重用）
+        group["link"], group["summary"] = first["link"], first["summary"]
+    return out
 
 
 def fetch(feed: dict, fetched_at: datetime) -> tuple[dict, list[dict], str | None]:
