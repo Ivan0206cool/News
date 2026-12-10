@@ -21,6 +21,7 @@
 feeds.json                      新聞來源設定（名稱、分類、RSS 網址）
 scripts/fetch_news.py           抓取並合併 RSS，輸出 docs/data/news.json（只用標準函式庫）
 scripts/make_icons.py           產生 App 圖示（需要 Pillow）
+promo/                          使用說明圖（不會部署到網站）
 docs/                           網站本體（純 HTML / CSS / JS，不需要建置）
   index.html  style.css  app.js
   manifest.webmanifest  sw.js   App 設定與離線快取
@@ -74,6 +75,17 @@ GitHub Actions 在私人 repo 每月有 2000 分鐘免費額度，每小時跑�
 - **Android**：用 Chrome 打開網站 → ⋮ → 加到主畫面（或「安裝應用程式」）
 
 圖示由 `scripts/make_icons.py` 產生（需要 `pip install pillow`），改完設計後重新執行即可。
+
+## 宣傳圖
+
+`promo/usage-guide.png` 是可以貼到 LINE 等社群的使用說明圖（1080×2160）。
+原始檔是 `promo/poster.html`，修改後用 Edge 或 Chrome 的無頭模式截圖即可重新產生：
+
+```bash
+msedge --headless=new --hide-scrollbars --window-size=1080,2160 --screenshot=promo/usage-guide.png promo/poster.html
+```
+
+`promo/site.png` 是放在手機框裡的網站畫面，`promo/qr.png` 是網址的 QR Code。
 
 ## 新增或修改新聞來源
 

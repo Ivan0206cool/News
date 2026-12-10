@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1080px; height: 2160px; overflow: hidden; }
+  body {
+    font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+    color: #1c1f23;
+    background: #fff7f1;
+  }
+
+  .hero {
+    background: #c2410c;
+    color: #fff;
+    padding: 64px 72px 260px;
+  }
+  .brand { display: flex; align-items: center; gap: 28px; }
+  .brand img { width: 120px; height: 120px; border-radius: 28px; box-shadow: 0 6px 18px rgba(0,0,0,.2); }
+  .brand h1 { font-size: 84px; font-weight: 800; letter-spacing: 4px; }
+  .tagline { margin-top: 32px; font-size: 44px; font-weight: 700; line-height: 1.4; }
+  .sub { margin-top: 14px; font-size: 30px; opacity: .9; }
+
+  .main {
+    display: flex;
+    gap: 48px;
+    padding: 0 72px;
+    margin-top: -230px;
+  }
+
+  .phone {
+    flex: none;
+    width: 430px;
+    height: 860px;
+    padding: 18px;
+    background: #1c1f23;
+    border-radius: 64px;
+    box-shadow: 0 24px 60px rgba(124, 45, 18, .35);
+    position: relative;
+  }
+  .phone::before {
+    content: "";
+    position: absolute;
+    top: 30px; left: 50%;
+    width: 120px; height: 32px;
+    margin-left: -60px;
+    background: #1c1f23;
+    border-radius: 20px;
+    z-index: 2;
+  }
+  .screen {
+    width: 394px;
+    height: 824px;
+    border-radius: 48px;
+    overflow: hidden;
+    background: #fff;
+    padding-top: 40px;
+  }
+  .screen img { width: 394px; display: block; }
+
+  .features { flex: 1; padding-top: 262px; }
+  .features h2, .howto h2 {
+    font-size: 40px;
+    font-weight: 800;
+    color: #c2410c;
+    margin-bottom: 24px;
+  }
+  .feature { display: flex; gap: 18px; margin-bottom: 24px; align-items: center; }
+  .feature .ic {
+    flex: none;
+    width: 64px; height: 64px;
+    border-radius: 18px;
+    background: #ffedd5;
+    font-size: 34px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .feature b { display: block; font-size: 32px; line-height: 1.3; }
+  .feature span { display: block; font-size: 24px; color: #57534e; line-height: 1.4; margin-top: 2px; }
+
+  .howto { padding: 56px 72px 0; }
+  .steps { display: flex; gap: 28px; }
+  .step {
+    flex: 1;
+    background: #fff;
+    border: 2px solid #fed7aa;
+    border-radius: 28px;
+    padding: 28px 30px;
+  }
+  .step h3 { font-size: 32px; margin-bottom: 14px; }
+  .step ol { list-style: none; counter-reset: s; }
+  .step li {
+    counter-increment: s;
+    font-size: 27px;
+    line-height: 1.4;
+    margin-bottom: 10px;
+    display: flex;
+    gap: 12px;
+  }
+  .step li::before {
+    content: counter(s);
+    flex: none;
+    width: 38px; height: 38px;
+    border-radius: 50%;
+    background: #c2410c;
+    color: #fff;
+    font-size: 22px;
+    font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    margin-top: 1px;
+  }
+  .key { font-weight: 800; color: #c2410c; }
+
+  .link {
+    margin: 40px 72px 0;
+    background: #1c1f23;
+    color: #fff;
+    border-radius: 32px;
+    padding: 36px 40px;
+    display: flex;
+    align-items: center;
+    gap: 36px;
+  }
+  .link .qr { flex: none; background: #fff; padding: 16px; border-radius: 16px; }
+  .link .qr img { display: block; width: 168px; height: 168px; }
+  .link .label { font-size: 28px; color: #fdba74; font-weight: 700; }
+  .link .url { font-size: 38px; font-weight: 700; margin-top: 6px; font-family: "Segoe UI", sans-serif; white-space: nowrap; }
+  .link .note { font-size: 24px; color: #d6d3d1; margin-top: 12px; }
+
+  .sources {
+    margin: 30px 72px 0;
+    font-size: 22px;
+    color: #78716c;
+    text-align: center;
+    line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+  <section class="hero">
+    <div class="brand">
+      <img src="../docs/icons/icon-512.png" alt="">
+      <h1>新聞聚合</h1>
+    </div>
+    <p class="tagline">17 個新聞來源，一個網頁看完</p>
+    <p class="sub">免費・免註冊・無廣告・每小時自動更新</p>
+  </section>
+
+  <section class="main">
+    <div class="phone">
+      <div class="screen">
+        <img src="site.png" alt="">
+      </div>
+    </div>
+
+    <div class="features">
+      <h2>可以做什麼</h2>
+      <div class="feature"><div class="ic">🗂️</div><div><b>分類瀏覽</b><span>即時、國際、財經、科技等 7 類</span></div></div>
+      <div class="feature"><div class="ic">🏷️</div><div><b>挑選媒體</b><span>不想看的媒體，點一下就隱藏</span></div></div>
+      <div class="feature"><div class="ic">🔍</div><div><b>關鍵字搜尋</b><span>輸入關鍵字，馬上找到新聞</span></div></div>
+      <div class="feature"><div class="ic">🌙</div><div><b>深色模式</b><span>晚上看不刺眼</span></div></div>
+      <div class="feature"><div class="ic">📶</div><div><b>沒網路也能看</b><span>會保留上次讀到的新聞</span></div></div>
+      <div class="feature"><div class="ic">🔗</div><div><b>點標題看全文</b><span>直接開啟原始媒體的文章</span></div></div>
+    </div>
+  </section>
+
+  <section class="howto">
+    <h2>加到手機主畫面，像 App 一樣用</h2>
+    <div class="steps">
+      <div class="step">
+        <h3>iPhone</h3>
+        <ol>
+          <li><span>用 <span class="key">Safari</span> 打開網址</span></li>
+          <li><span>點下方的 <span class="key">分享</span> 按鈕</span></li>
+          <li><span>選 <span class="key">加入主畫面</span></span></li>
+        </ol>
+      </div>
+      <div class="step">
+        <h3>Android</h3>
+        <ol>
+          <li><span>用 <span class="key">Chrome</span> 打開網址</span></li>
+          <li><span>點右上角 <span class="key">⋮</span></span></li>
+          <li><span>選 <span class="key">加到主畫面</span></span></li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section class="link">
+    <div class="qr"><img src="qr.png" alt=""></div>
+    <div>
+      <p class="label">網址</p>
+      <p class="url">news-aggregator-cjk.pages.dev</p>
+      <p class="note">用手機相機掃描 QR Code，或直接點 LINE 訊息裡的網址</p>
+    </div>
+  </section>
+
+  <p class="sources">
+    新聞來源：中央社・自由時報・公視新聞・Yahoo 新聞・ETtoday・BBC 中文<br>
+    德國之聲・法廣 RFI・科技新報・iThome
+  </p>
+</body>
+</html>
