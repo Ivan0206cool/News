@@ -201,21 +201,39 @@
     return !!(tts || audio);
   }
 
-  function prefetchAudio(word) {
-    if (word in audioUrls) return Promise.resolve(audioUrls[word]);
-    audioUrls[word] = "";
-    return fetch("https://api.dictionaryapi.dev/api/v2/entries/en/" + encodeURIComponent(word))
-      .then(function (r) { return r.ok ? r.json() : []; })
-      .then(function (data) {
-        var urls = [];
-        (Array.isArray(data) ? data : []).forEach(function (entry) {
-          (entry.phonetics || []).forEach(function (ph) { if (ph.audio) urls.push(ph.audio); });
+  // Free Dictionary API：真人發音音檔與英文例句（只送出這個英文單字）
+  var dictCache = {};   // word -> Promise<{ audio, examples }>
+
+  function fetchEntry(word) {
+    if (!dictCache[word]) {
+      dictCache[word] = fetch("https://api.dictionaryapi.dev/api/v2/entries/en/" + encodeURIComponent(word))
+        .then(function (r) { return r.ok ? r.json() : []; })
+        .then(function (data) {
+          var urls = [];
+          var examples = [];
+          (Array.isArray(data) ? data : []).forEach(function (entry) {
+            (entry.phonetics || []).forEach(function (ph) { if (ph.audio) urls.push(ph.audio); });
+            (entry.meanings || []).forEach(function (m) {
+              (m.definitions || []).forEach(function (d) {
+                var ex = (d.example || "").trim();
+                if (ex && ex.length <= 160 && examples.indexOf(ex) === -1) examples.push(ex);
+              });
+            });
+          });
+          var url = urls.filter(function (u) { return /-us\.mp3$/.test(u); })[0] || urls[0] || "";
+          audioUrls[word] = /^https:\/\//.test(url) ? url : "";
+          return { audio: audioUrls[word], examples: examples.slice(0, 2) };
+        })
+        .catch(function () {
+          delete dictCache[word];
+          return { audio: "", examples: [] };
         });
-        var url = urls.filter(function (u) { return /-us\.mp3$/.test(u); })[0] || urls[0] || "";
-        audioUrls[word] = /^https:\/\//.test(url) ? url : "";
-        return audioUrls[word];
-      })
-      .catch(function () { return ""; });
+    }
+    return dictCache[word];
+  }
+
+  function prefetchAudio(word) {
+    return fetchEntry(word).then(function (e) { return e.audio; });
   }
 
   // 有音檔就播音檔（必須在點擊當下同步呼叫 play），沒有就改用語音合成。每按一次都從頭念。
@@ -259,12 +277,23 @@
     return getVocab().some(function (v) { return v.w === word; });
   }
 
+  function updateWord(word, patch) {
+    var list = getVocab();
+    var v = list.filter(function (x) { return x.w === word; })[0];
+    if (!v) return;
+    Object.keys(patch).forEach(function (k) { v[k] = patch[k]; });
+    saveVocab(list);
+  }
+
   function toggleWord(data) {
     var list = getVocab();
     var idx = list.findIndex(function (v) { return v.w === data.w; });
     if (idx === -1) list.unshift(data);
     else list.splice(idx, 1);
     saveVocab(list);
+    if (idx === -1) {
+      fetchEntry(data.w).then(function (e) { updateWord(data.w, { ex: e.examples }); });
+    }
     return idx === -1;
   }
 
@@ -320,9 +349,10 @@
       var saveBtn = h.el("button", { type: "button", className: "pill pill-accent", text: saved ? "★ 已收藏" : "☆ 加入生字本" });
       saveBtn.addEventListener("click", function () {
         var added = toggleWord({
-          w: res.word, p: phonetic, t: meaning,
+          w: res.word, f: word.toLowerCase(), p: phonetic, t: meaning,
           ctx: context ? context.text : "", link: context ? context.link : "",
-          added: new Date().toISOString()
+          src: context ? context.src || "" : "",
+          added: new Date().toISOString(), box: 0
         });
         saveBtn.textContent = added ? "★ 已收藏" : "☆ 加入生字本";
       });
@@ -351,6 +381,25 @@
 
   // ---------- 把英文句子拆成可點的單字 ----------
 
+  // 找出 text 第 index 個字元所在的句子（太長時只取單字前後一段）
+  function sentenceAt(text, index) {
+    var start = 0;
+    var end = text.length;
+    var re = /[.!?…]+["”’)]*(?=\s|$)/g;
+    var m;
+    while ((m = re.exec(text)) !== null) {
+      if (m.index < index) start = m.index + m[0].length;
+      else { end = m.index + m[0].length; break; }
+    }
+    var sentence = text.slice(start, end).trim();
+    if (sentence.length > 260) {
+      var at = index - start;
+      var from = Math.max(0, at - 120);
+      sentence = (from > 0 ? "…" : "") + sentence.slice(from, at + 140).trim() + "…";
+    }
+    return sentence;
+  }
+
   function wordify(text, query, onWord) {
     var frag = document.createDocumentFragment();
     var q = (query || "").toLowerCase();
@@ -360,12 +409,13 @@
     while ((m = WORD_RE.exec(text)) !== null) {
       if (m.index > pos) frag.appendChild(document.createTextNode(text.slice(pos, m.index)));
       var w = m[0];
-      var span = h.el("span", { className: "w", "data-w": w, text: w });
+      var span = h.el("span", { className: "w", "data-w": w, "data-i": String(m.index), text: w });
       if (q && w.toLowerCase().indexOf(q) !== -1) span.classList.add("match");
       span.addEventListener("click", function (e) {
         e.preventDefault();
         e.stopPropagation();
-        onWord(e.currentTarget.getAttribute("data-w"));
+        var t = e.currentTarget;
+        onWord(t.getAttribute("data-w"), sentenceAt(text, parseInt(t.getAttribute("data-i"), 10)));
       });
       frag.appendChild(span);
       pos = m.index + w.length;
@@ -470,8 +520,9 @@
     document.body.classList.add("reader-open");
     if (!(history.state && history.state.reader)) history.pushState({ reader: true }, "");
 
-    var context = function () { return { text: item.title, link: link }; };
-    var onWord = function (w) { showWord(w, context()); };
+    var onWord = function (w, sentence) {
+      showWord(w, { text: sentence || item.title, link: link, src: item.source });
+    };
 
     var closeBtn = h.el("button", { type: "button", className: "reader-close", "aria-label": "關閉", text: "✕" });
     closeBtn.addEventListener("click", function () { closeReader(false); });
@@ -591,8 +642,9 @@
       ? (levels.filter(function (l) { return l.level === preferredLevel(); })[0] || levels[0])
       : { link: item.link, summary: item.summary };
 
-    var context = function () { return { text: item.title, link: current.link }; };
-    var onWord = function (w) { showWord(w, context()); };
+    var onWord = function (w, sentence) {
+      showWord(w, { text: sentence || item.title, link: current.link, src: item.source });
+    };
 
     var title = h.el("h2", { className: "card-title en-text" });
     title.appendChild(wordify(item.title, query, onWord));
@@ -672,60 +724,154 @@
   }
 
   // ---------- 生字本頁面 ----------
+  // 間隔複習（Leitner）：box 0~5，答對升一級、答錯回到 0；下次複習 = 現在 + INTERVALS[box] 天
 
-  var hideMeaning = false;
+  var INTERVALS = [0, 1, 3, 7, 14, 30];
+  var DAY = 24 * 60 * 60 * 1000;
+  var quiz = null;          // 測驗進行中時的狀態
+  var exFetching = false;
+
+  function isDue(v) { return !v.due || new Date(v.due).getTime() <= Date.now(); }
+
+  function dueWords() { return getVocab().filter(isDue); }
+
+  function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+
+  // 比對單字在句子裡的各種形式：收藏時點的字形、原形，以及原形加字尾（tariff → tariffs）
+  function wordPattern(v) {
+    var forms = [v.w];
+    if (v.f && v.f !== v.w) forms.unshift(v.f);
+    return new RegExp("\\b(" + forms.map(escapeRe).join("|") + ")[a-z]*\\b", "gi");
+  }
+
+  function markWord(text, v) {
+    var frag = document.createDocumentFragment();
+    var re = wordPattern(v);
+    var pos = 0;
+    var m;
+    while ((m = re.exec(text)) !== null) {
+      if (m.index > pos) frag.appendChild(document.createTextNode(text.slice(pos, m.index)));
+      frag.appendChild(h.el("mark", { text: m[0] }));
+      pos = m.index + m[0].length;
+    }
+    if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
+    return frag;
+  }
+
+  // 挖空例句：把單字換成「t______」
+  function clozeOf(v) {
+    var sentences = [v.ctx].concat(v.ex || []).filter(Boolean);
+    for (var i = 0; i < sentences.length; i++) {
+      var re = wordPattern(v);
+      if (re.test(sentences[i])) {
+        return sentences[i].replace(wordPattern(v), function (w) {
+          return w[0] + new Array(w.length).join("_");
+        });
+      }
+    }
+    return "";
+  }
+
+  function examplesBlock(v) {
+    var box = h.el("div", { className: "vocab-examples" });
+    if (v.ctx) {
+      var a = h.isHttp(v.link)
+        ? h.el("a", { href: v.link, target: "_blank", rel: "noopener noreferrer" })
+        : h.el("span");
+      a.appendChild(markWord(v.ctx, v));
+      box.appendChild(h.el("p", { className: "vocab-ctx" }, [
+        h.el("span", { className: "ex-label", text: "新聞" + (v.src ? "・" + v.src : "") }), a
+      ]));
+    }
+    (v.ex || []).forEach(function (ex) {
+      var p = h.el("p", { className: "vocab-ctx" }, [h.el("span", { className: "ex-label", text: "例句" })]);
+      p.appendChild(markWord(ex, v));
+      box.appendChild(p);
+    });
+    return box;
+  }
+
+  function levelDots(v) {
+    var box = v.box || 0;
+    var dots = "";
+    for (var i = 1; i <= 5; i++) dots += i <= box ? "●" : "○";
+    var next;
+    if (isDue(v)) next = "今天複習";
+    else {
+      var days = Math.ceil((new Date(v.due).getTime() - Date.now()) / DAY);
+      next = days + " 天後複習";
+    }
+    return h.el("p", { className: "vocab-level" }, [
+      h.el("span", { className: "dots", title: "熟練度 " + box + " / 5", text: dots }),
+      document.createTextNode(" " + next)
+    ]);
+  }
+
+  // 舊的收藏沒有字典例句：背景補抓一次（最多 30 個），抓完重新整理頁面
+  function fillMissingExamples(container) {
+    if (exFetching) return;
+    var missing = getVocab().filter(function (v) { return !v.ex; }).slice(0, 30);
+    if (!missing.length) return;
+    exFetching = true;
+    Promise.all(missing.map(function (v) {
+      return fetchEntry(v.w).then(function (e) { updateWord(v.w, { ex: e.examples }); });
+    })).then(function () {
+      exFetching = false;
+      if (!quiz && document.body.classList.contains("view-vocab")) renderVocab(container);
+    });
+  }
 
   function renderVocab(container) {
+    if (quiz) { renderQuiz(container); return; }
     var list = getVocab();
+    var due = dueWords();
     var nodes = [];
 
     var intro = h.el("li", { className: "vocab-intro" }, [
       h.el("p", { text: list.length
-        ? "共 " + list.length + " 個單字，存在這支手機的瀏覽器裡。"
+        ? "共 " + list.length + " 個單字，今天要複習 " + due.length + " 個。資料存在這支手機的瀏覽器裡。"
         : "還沒有收藏的單字。到「英文」分頁點任何一個單字，就能查中文並加入生字本。" })
     ]);
-    if (list.length) {
-      var toggle = h.el("button", { type: "button", className: "pill", "aria-pressed": String(hideMeaning),
-        text: hideMeaning ? "顯示中文" : "遮住中文（自我測驗）" });
-      toggle.addEventListener("click", function () { hideMeaning = !hideMeaning; renderVocab(container); });
-      intro.appendChild(toggle);
-    }
     nodes.push(intro);
 
+    if (list.length) {
+      var pool = due.length ? due : list;
+      var label = due.length ? "（" + due.length + " 個）" : "（提前複習全部）";
+      var modes = [
+        ["en", "🃏 英 → 中", "看英文，想中文意思"],
+        ["zh", "🃏 中 → 英", "看中文和挖空例句，想英文"],
+        ["hang", "🎯 猜字遊戲", "一次猜一個字母，錯 6 次就輸"]
+      ];
+      var quizBox = h.el("li", { className: "quiz-start" }, [
+        h.el("p", { className: "quiz-start-title", text: "開始測驗" + label })
+      ]);
+      var row = h.el("div", { className: "quiz-modes" });
+      modes.forEach(function (m) {
+        var b = h.el("button", { type: "button", className: "quiz-mode" }, [
+          h.el("b", { text: m[1] }), h.el("span", { text: m[2] })
+        ]);
+        b.addEventListener("click", function () { startQuiz(container, pool, m[0]); });
+        row.appendChild(b);
+      });
+      quizBox.appendChild(row);
+      nodes.push(quizBox);
+    }
+
     list.slice(0, 30).forEach(function (v) { prefetchAudio(v.w); });
+    fillMissingExamples(container);
 
     list.forEach(function (v) {
-      var speakBtn = h.el("button", { type: "button", className: "pill", text: "🔊" , "aria-label": "發音" });
+      var speakBtn = h.el("button", { type: "button", className: "pill", text: "🔊", "aria-label": "發音" });
       speakBtn.addEventListener("click", function () { sayWord(v.w, speakBtn); });
       var removeBtn = h.el("button", { type: "button", className: "pill", text: "移除" });
       removeBtn.addEventListener("click", function () {
+        if (!confirm("從生字本移除「" + v.w + "」？")) return;
         saveVocab(getVocab().filter(function (x) { return x.w !== v.w; }));
         renderVocab(container);
       });
 
-      var meaning = h.el("div", { className: "vocab-meaning" + (hideMeaning ? " is-hidden" : "") });
+      var meaning = h.el("div", { className: "vocab-meaning" });
       (v.t || "").split("\n").forEach(function (line) { meaning.appendChild(h.el("p", { text: line })); });
-      if (hideMeaning) {
-        meaning.setAttribute("title", "點一下顯示");
-        meaning.addEventListener("click", function () { meaning.classList.remove("is-hidden"); });
-      }
-
-      var ctx = null;
-      if (v.ctx) {
-        ctx = h.el("p", { className: "vocab-ctx" });
-        var a = h.isHttp(v.link)
-          ? h.el("a", { href: v.link, target: "_blank", rel: "noopener noreferrer" })
-          : h.el("span");
-        // 例句裡把這個字標出來
-        var idx = v.ctx.toLowerCase().indexOf(v.w.toLowerCase());
-        if (idx === -1) a.textContent = v.ctx;
-        else {
-          a.appendChild(document.createTextNode(v.ctx.slice(0, idx)));
-          a.appendChild(h.el("mark", { text: v.ctx.slice(idx, idx + v.w.length) }));
-          a.appendChild(document.createTextNode(v.ctx.slice(idx + v.w.length)));
-        }
-        ctx.appendChild(a);
-      }
 
       nodes.push(h.el("li", { className: "card vocab-card" }, [
         h.el("div", { className: "card-body" }, [
@@ -735,12 +881,257 @@
             h.el("span", { className: "vocab-actions" }, [speakBtn, removeBtn])
           ]),
           meaning,
-          ctx
+          examplesBlock(v),
+          levelDots(v)
         ])
       ]));
     });
 
     container.replaceChildren.apply(container, nodes);
+  }
+
+  // ---------- 測驗 ----------
+
+  function shuffle(a) {
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  function startQuiz(container, words, mode) {
+    var queue = shuffle(words.slice()).slice(0, 20).map(function (v) { return v.w; });
+    quiz = { mode: mode, queue: queue, pos: 0, total: queue.length, ok: 0, miss: 0, retried: {}, flipped: false, guessed: [] };
+    window.scrollTo(0, 0);
+    renderQuiz(container);
+  }
+
+  function endQuiz(container) {
+    stopSpeech();
+    quiz = null;
+    renderVocab(container);
+  }
+
+  function answer(container, v, remembered) {
+    var box = remembered ? Math.min((v.box || 0) + 1, 5) : 0;
+    var due = new Date(Date.now() + INTERVALS[box] * DAY);
+    if (remembered) due.setHours(4, 0, 0, 0);   // 以「天」為單位：到期那天凌晨就算該複習
+    updateWord(v.w, { box: box, due: due.toISOString() });
+    if (remembered) quiz.ok++;
+    else {
+      quiz.miss++;
+      if (!quiz.retried[v.w]) { quiz.retried[v.w] = true; quiz.queue.push(v.w); }   // 答錯的同一輪再考一次
+    }
+    quiz.pos++;
+    quiz.flipped = false;
+    quiz.guessed = [];
+    renderQuiz(container);
+  }
+
+  function renderQuiz(container) {
+    var vocab = getVocab();
+    // 跳過測驗中途被移除的字
+    while (quiz.pos < quiz.queue.length && !vocab.some(function (x) { return x.w === quiz.queue[quiz.pos]; })) quiz.pos++;
+
+    var quitBtn = h.el("button", { type: "button", className: "pill", text: "結束" });
+    quitBtn.addEventListener("click", function () { endQuiz(container); });
+
+    if (quiz.pos >= quiz.queue.length) {
+      var again = h.el("button", { type: "button", className: "pill pill-accent", text: "再測一次" });
+      again.addEventListener("click", function () {
+        var pool = dueWords();
+        startQuiz(container, pool.length ? pool : getVocab(), quiz.mode);
+      });
+      var back = h.el("button", { type: "button", className: "pill", text: "回到生字本" });
+      back.addEventListener("click", function () { endQuiz(container); });
+      container.replaceChildren(h.el("li", { className: "quiz-card quiz-done" }, [
+        h.el("p", { className: "quiz-big", text: "🎉 完成！" }),
+        h.el("p", { text: "記得 " + quiz.ok + " 次、不記得 " + quiz.miss + " 次。答錯的字會排在明天優先複習。" }),
+        h.el("div", { className: "quiz-actions" }, [again, back])
+      ]));
+      return;
+    }
+
+    var v = vocab.filter(function (x) { return x.w === quiz.queue[quiz.pos]; })[0];
+    var progress = h.el("div", { className: "quiz-top" }, [
+      h.el("span", { text: "第 " + (quiz.pos + 1) + " / " + quiz.queue.length + " 題" }),
+      h.el("div", { className: "quiz-bar" }, [
+        h.el("div", { className: "quiz-bar-fill", style: "width:" + Math.round(quiz.pos / quiz.queue.length * 100) + "%" })
+      ]),
+      quitBtn
+    ]);
+
+    var body = quiz.mode === "hang" ? hangmanCard(container, v) : flashCard(container, v);
+    container.replaceChildren(h.el("li", { className: "quiz-wrap" }, [progress, body]));
+  }
+
+  function speakButton(v) {
+    var b = h.el("button", { type: "button", className: "pill", text: "🔊 發音" });
+    b.addEventListener("click", function (e) { e.stopPropagation(); sayWord(v.w, b); });
+    return b;
+  }
+
+  function answerSide(v) {
+    var meaning = h.el("div", { className: "vocab-meaning" });
+    (v.t || "").split("\n").forEach(function (line) { meaning.appendChild(h.el("p", { text: line })); });
+    return [
+      h.el("div", { className: "quiz-word-row" }, [
+        h.el("p", { className: "quiz-word", text: v.w }),
+        v.p ? h.el("span", { className: "sheet-phonetic", text: "/" + v.p + "/" }) : null,
+        speakButton(v)
+      ]),
+      meaning,
+      examplesBlock(v)
+    ];
+  }
+
+  function flashCard(container, v) {
+    var front;
+    if (quiz.mode === "en") {
+      front = [
+        h.el("p", { className: "quiz-word", text: v.w }),
+        v.p ? h.el("p", { className: "sheet-phonetic", text: "/" + v.p + "/" }) : null,
+        speakButton(v),
+        h.el("p", { className: "quiz-hint", text: "想想看中文意思，再點卡片翻面" })
+      ];
+    } else {
+      var meaning = h.el("div", { className: "vocab-meaning quiz-meaning" });
+      (v.t || "").split("\n").forEach(function (line) { meaning.appendChild(h.el("p", { text: line })); });
+      var cloze = clozeOf(v);
+      front = [
+        meaning,
+        cloze ? h.el("p", { className: "quiz-cloze en-text", text: cloze }) : null,
+        h.el("p", { className: "quiz-hint", text: "提示：" + v.w[0] + " 開頭，共 " + v.w.length + " 個字母。想出英文後點卡片翻面" })
+      ];
+    }
+
+    var card = h.el("div", { className: "quiz-card" + (quiz.flipped ? " is-flipped" : ""), role: "button", tabindex: "0" },
+      quiz.flipped ? answerSide(v) : front);
+    var flip = function () {
+      if (quiz.flipped) return;
+      quiz.flipped = true;
+      if (quiz.mode === "zh") sayWord(v.w, null);   // 中 → 英：翻面時順便念出來
+      renderQuiz(container);
+    };
+    card.addEventListener("click", flip);
+    card.addEventListener("keydown", function (e) { if (e.key === " " || e.key === "Enter") { e.preventDefault(); flip(); } });
+
+    var nodes = [card];
+    if (quiz.flipped) {
+      var no = h.el("button", { type: "button", className: "quiz-answer no", text: "😣 不記得" });
+      var yes = h.el("button", { type: "button", className: "quiz-answer yes", text: "🙂 記得" });
+      no.addEventListener("click", function () { answer(container, v, false); });
+      yes.addEventListener("click", function () { answer(container, v, true); });
+      nodes.push(h.el("div", { className: "quiz-actions" }, [no, yes]));
+    } else {
+      var show = h.el("button", { type: "button", className: "quiz-answer flip", text: "翻面看答案" });
+      show.addEventListener("click", flip);
+      nodes.push(h.el("div", { className: "quiz-actions" }, [show]));
+    }
+    return h.el("div", { className: "quiz-body" }, nodes);
+  }
+
+  // ---------- 猜字遊戲（Hangman） ----------
+
+  var MAX_WRONG = 6;
+
+  function hangmanSvg(wrong) {
+    var ns = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 120 120");
+    svg.setAttribute("class", "hang-svg");
+    svg.setAttribute("aria-label", "已猜錯 " + wrong + " 次，最多 " + MAX_WRONG + " 次");
+    var parts = [
+      // 支架（一開始就有）
+      ["line", { x1: 10, y1: 112, x2: 70, y2: 112, cls: "frame" }],
+      ["line", { x1: 30, y1: 112, x2: 30, y2: 10, cls: "frame" }],
+      ["line", { x1: 30, y1: 10, x2: 80, y2: 10, cls: "frame" }],
+      ["line", { x1: 80, y1: 10, x2: 80, y2: 24, cls: "frame" }],
+      // 人形：猜錯一次加一筆
+      ["circle", { cx: 80, cy: 34, r: 10, step: 1 }],
+      ["line", { x1: 80, y1: 44, x2: 80, y2: 74, step: 2 }],
+      ["line", { x1: 80, y1: 52, x2: 66, y2: 64, step: 3 }],
+      ["line", { x1: 80, y1: 52, x2: 94, y2: 64, step: 4 }],
+      ["line", { x1: 80, y1: 74, x2: 68, y2: 94, step: 5 }],
+      ["line", { x1: 80, y1: 74, x2: 92, y2: 94, step: 6 }]
+    ];
+    parts.forEach(function (p) {
+      var a = p[1];
+      if (a.step && a.step > wrong) return;
+      var el = document.createElementNS(ns, p[0]);
+      Object.keys(a).forEach(function (k) { if (k !== "cls" && k !== "step") el.setAttribute(k, a[k]); });
+      el.setAttribute("class", a.cls || "body");
+      svg.appendChild(el);
+    });
+    return svg;
+  }
+
+  function hangmanCard(container, v) {
+    var word = v.w.toLowerCase();
+    var letters = word.replace(/[^a-z]/g, "").split("");
+    var guessed = quiz.guessed;
+    var wrong = guessed.filter(function (c) { return letters.indexOf(c) === -1; }).length;
+    var solved = letters.every(function (c) { return guessed.indexOf(c) !== -1; });
+    var lost = wrong >= MAX_WRONG;
+    var over = solved || lost;
+
+    var slots = h.el("p", { className: "hang-word en-text" });
+    word.split("").forEach(function (c) {
+      var shown = !/[a-z]/.test(c) || guessed.indexOf(c) !== -1 || over;
+      slots.appendChild(h.el("span", {
+        className: "hang-slot" + (over && guessed.indexOf(c) === -1 && /[a-z]/.test(c) ? " missed" : ""),
+        text: shown ? c : ""
+      }));
+    });
+
+    var meaning = h.el("div", { className: "vocab-meaning quiz-meaning" });
+    (v.t || "").split("\n").forEach(function (line) { meaning.appendChild(h.el("p", { text: line })); });
+    var cloze = clozeOf(v);
+
+    var nodes = [
+      h.el("div", { className: "hang-top" }, [
+        hangmanSvg(wrong),
+        h.el("div", { className: "hang-info" }, [
+          meaning,
+          h.el("p", { className: "quiz-hint", text: "剩下 " + (MAX_WRONG - wrong) + " 次機會" })
+        ])
+      ]),
+      cloze ? h.el("p", { className: "quiz-cloze en-text", text: cloze }) : null,
+      slots
+    ];
+
+    if (!over) {
+      var kb = h.el("div", { className: "hang-keys" });
+      ["qwertyuiop", "asdfghjkl", "zxcvbnm"].forEach(function (rowKeys) {
+      var row = h.el("div", { className: "hang-row" });
+      kb.appendChild(row);
+      rowKeys.split("").forEach(function (c) {
+        var used = guessed.indexOf(c) !== -1;
+        var key = h.el("button", {
+          type: "button",
+          className: "hang-key" + (used ? (letters.indexOf(c) !== -1 ? " hit" : " miss") : ""),
+          text: c
+        });
+        if (used) key.disabled = true;
+        key.addEventListener("click", function () {
+          quiz.guessed.push(c);
+          var nowSolved = letters.every(function (x) { return quiz.guessed.indexOf(x) !== -1; });
+          if (nowSolved) sayWord(v.w, null);   // 猜中時念出來（在點擊當下呼叫，iPhone 才會出聲）
+          renderQuiz(container);
+        });
+        row.appendChild(key);
+      });
+      });
+      nodes.push(kb);
+    } else {
+      nodes.push(h.el("p", { className: "quiz-big", text: solved ? "🎉 答對了！" : "😵 沒猜到，答案是 " + v.w }));
+      nodes.push(h.el("div", { className: "quiz-card is-flipped" }, answerSide(v)));
+      var next = h.el("button", { type: "button", className: "quiz-answer yes", text: "下一題 →" });
+      next.addEventListener("click", function () { answer(container, v, solved); });
+      nodes.push(h.el("div", { className: "quiz-actions" }, [next]));
+    }
+    return h.el("div", { className: "quiz-body" }, nodes);
   }
 
   window.Learn = {
