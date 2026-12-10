@@ -72,6 +72,20 @@ jobs:
         with:
           node-version: "22"
 
+      # 閱讀全文的密碼：GitHub secret READER_KEY → Cloudflare Pages 環境變數（排程更新時不必每次設定）
+      - name: 設定閱讀全文密碼
+        if: steps.cf.outputs.enabled == 'true' && github.event_name != 'schedule'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          READER_KEY: ${{ secrets.READER_KEY }}
+        run: |
+          if [ -z "$READER_KEY" ]; then
+            echo "尚未設定 READER_KEY，閱讀全文會維持關閉"
+            exit 0
+          fi
+          printf '%s' "$READER_KEY" | npx --yes wrangler@4 pages secret put READER_KEY --project-name "$CF_PROJECT"
+
       - name: 部署到 Cloudflare Pages
         if: steps.cf.outputs.enabled == 'true'
         env:

@@ -718,3 +718,39 @@ body.reader-open { overflow: hidden; }
 }
 
 .reader-source a { color: inherit; }
+
+/* 中文閱讀頁面：沒有段落朗讀按鈕，字距行距適合中文 */
+.reader-zh .reader-p {
+  padding-left: 6px;
+  font-size: 1.1rem;
+  line-height: 1.9;
+  letter-spacing: 0.02em;
+}
+
+/* 閱讀密碼 */
+.key-box {
+  margin: 8px 0 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.key-box p { margin: 0 0 10px; }
+
+.key-form {
+  display: flex;
+  gap: 8px;
+}
+
+.key-input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px; /* iPhone 小於 16px 會自動放大畫面 */
+}

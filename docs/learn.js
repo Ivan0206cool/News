@@ -8,8 +8,11 @@
   var LEVEL_KEY = "englishLevel";
   var WORD_RE = /[A-Za-z]+(?:['’-][A-Za-z]+)*/g;
   var ARTICLE_API = "api/article?url=";
+  var READER_KEY = "readerKey";
   // 可以在 App 內閱讀全文的網站，要跟 lib/extract.js 的 ALLOWED_HOSTS 一致
-  var READER_HOSTS = ["bbc.co.uk", "bbc.com", "aljazeera.com", "dw.com", "taipeitimes.com", "newsinlevels.com"];
+  var READER_HOSTS = ["bbc.co.uk", "bbc.com", "aljazeera.com", "dw.com", "taipeitimes.com", "newsinlevels.com",
+    "cna.com.tw", "ltn.com.tw", "pts.org.tw", "ettoday.net", "rfi.fr", "ithome.com.tw",
+    "tw.news.yahoo.com", "tw.stock.yahoo.com", "tw.sports.yahoo.com"];
 
   var h;                 // app.js 提供的工具函式 { el, timeAgo, fullTime, isHttp }
   var shards = {};       // 已載入的字典分檔：letter -> Promise<object>
@@ -399,14 +402,21 @@
     } catch (e) { return false; }
   }
 
+  // 閱讀全文只限網站擁有者：密碼存在這支手機的瀏覽器裡
+  function readerKey() {
+    return localStorage.getItem(READER_KEY) || "";
+  }
+
   function loadArticle(url) {
     if (!articles[url]) {
-      articles[url] = fetch(ARTICLE_API + encodeURIComponent(url))
+      articles[url] = fetch(ARTICLE_API + encodeURIComponent(url), { headers: { "X-Reader-Key": readerKey() } })
         .then(function (r) {
           return r.json().catch(function () { return {}; }).then(function (data) {
             if (!r.ok || !data.paragraphs) {
               delete articles[url];
-              throw new Error(data.message || "讀取失敗（" + r.status + "）");
+              var err = new Error(data.message || "讀取失敗（" + r.status + "）");
+              err.code = data.error || "";
+              throw err;
             }
             return data;
           });
@@ -429,7 +439,27 @@
 
   window.addEventListener("popstate", function () { closeReader(true); });
 
-  function openReader(item, link) {
+  function keyForm(onSaved, wrong) {
+    var input = h.el("input", { type: "password", className: "key-input", placeholder: "閱讀密碼", autocomplete: "current-password", "aria-label": "閱讀密碼" });
+    var save = h.el("button", { type: "submit", className: "pill pill-accent", text: "確定" });
+    var form = h.el("form", { className: "key-form" }, [input, save]);
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var v = input.value.trim();
+      if (!v) return;
+      localStorage.setItem(READER_KEY, v);
+      onSaved();
+    });
+    return h.el("div", { className: "key-box" }, [
+      h.el("p", { text: wrong
+        ? "密碼不正確，請再試一次。"
+        : "閱讀全文只限網站擁有者使用。如果你是擁有者，請輸入閱讀密碼（只需要輸入一次）。" }),
+      form
+    ]);
+  }
+
+  function openReader(item, link, lang) {
+    var english = lang !== "zh";
     if (!reader) {
       reader = h.el("div", { className: "reader", role: "dialog", "aria-modal": "true", "aria-label": "閱讀全文", hidden: "" });
       document.body.appendChild(reader);
@@ -463,31 +493,41 @@
 
     var bar = h.el("div", { className: "reader-bar" }, [
       closeBtn,
-      h.el("div", { className: "reader-tools" }, [readAll, slow, original, translate])
+      h.el("div", { className: "reader-tools" }, english ? [readAll, slow, original, translate] : [original])
     ]);
 
-    var title = h.el("h1", { className: "reader-title en-text" });
-    title.appendChild(wordify(item.title, "", onWord));
+    var title = h.el("h1", { className: "reader-title" + (english ? " en-text" : "") });
+    if (english) title.appendChild(wordify(item.title, "", onWord));
+    else title.textContent = item.title;
     var body = h.el("div", { className: "reader-body" }, [
       h.el("p", { className: "sheet-loading", text: "正在載入全文…" })
     ]);
     var hint = h.el("p", { className: "reader-hint", text: "點任何單字查中文；虛線底線是較難的字。朗讀沒有聲音時，請確認手機沒有開啟靜音模式。" });
 
-    var article = h.el("article", { className: "reader-article container" }, [
+    var article = h.el("article", { className: "reader-article container" + (english ? "" : " reader-zh") }, [
       h.el("div", { className: "card-meta" }, [
         h.el("span", { className: "badge", text: item.source }),
-        h.el("span", { className: "badge badge-en", text: "EN" })
+        english ? h.el("span", { className: "badge badge-en", text: "EN" }) : null
       ]),
       title,
-      hint,
+      english ? hint : null,
       body
     ]);
     reader.replaceChildren(bar, article);
-    markHard(title);
+    if (english) markHard(title);
+    load();
 
+    function load() {
+    body.replaceChildren(h.el("p", { className: "sheet-loading", text: "正在載入全文…" }));
     loadArticle(link).then(function (data) {
       if (reader.hidden) return;
       var paras = [];
+      if (!english) {
+        var zh = data.paragraphs.map(function (text) { return h.el("p", { className: "reader-p", text: text }); });
+        zh.push(sourceNote());
+        body.replaceChildren.apply(body, zh);
+        return;
+      }
       var nodes = data.paragraphs.map(function (text, index) {
         var play = h.el("button", { type: "button", className: "para-play", "aria-label": "朗讀這一段", text: "▶" });
         var p = h.el("p", { className: "reader-p en-text" }, [play]);
@@ -498,11 +538,7 @@
         paras.push(p);
         return p;
       });
-      nodes.push(h.el("p", { className: "reader-source" }, [
-        document.createTextNode("內容來源："),
-        h.el("a", { href: link, target: "_blank", rel: "noopener noreferrer", text: item.source + " 原文" }),
-        document.createTextNode("。版權屬於原始媒體。")
-      ]));
+      nodes.push(sourceNote());
       body.replaceChildren.apply(body, nodes);
       markHard(body);
 
@@ -515,12 +551,31 @@
       };
     }).catch(function (err) {
       if (reader.hidden) return;
+      if (err.code === "unauthorized") {
+        var wrong = !!readerKey();
+        if (wrong) localStorage.removeItem(READER_KEY);
+        body.replaceChildren(
+          keyForm(load, wrong),
+          h.el("a", { className: "pill", href: link, target: "_blank", rel: "noopener noreferrer", text: "改到原網站閱讀 ↗" })
+        );
+        return;
+      }
       body.replaceChildren(
         h.el("p", { className: "sheet-empty", text: "無法在 App 內顯示全文：" + err.message }),
         h.el("a", { className: "pill pill-accent", href: link, target: "_blank", rel: "noopener noreferrer", text: "改到原網站閱讀 ↗" })
       );
       readAll.onclick = function () { speak(item.title, rate(), readAll); };
     });
+    }
+
+    function sourceNote() {
+      return h.el("p", { className: "reader-source" }, [
+        document.createTextNode("內容來源："),
+        h.el("a", { href: link, target: "_blank", rel: "noopener noreferrer", text: item.source + " 原文" }),
+        document.createTextNode("。版權屬於原始媒體，僅供個人閱讀。")
+      ]);
+    }
+
     readAll.onclick = function () { speak(item.title, rate(), readAll); };
   }
 
@@ -562,7 +617,7 @@
     readBtn.addEventListener("click", function () { speak(readText(), 1, readBtn); });
 
     var fullBtn = h.el("button", { type: "button", className: "pill pill-accent", text: "📖 閱讀全文" });
-    fullBtn.addEventListener("click", function () { openReader(item, current.link); });
+    fullBtn.addEventListener("click", function () { openReader(item, current.link, "en"); });
     var setFull = function () { fullBtn.hidden = !canRead(current.link); };
     setFull();
 
@@ -692,6 +747,9 @@
     init: function (helpers) { h = helpers; },
     renderCard: renderCard,
     renderVocab: renderVocab,
+    canRead: canRead,
+    hasReaderKey: function () { return !!readerKey(); },
+    openReader: openReader,
     vocabCount: function () { return getVocab().length; }
   };
 })();

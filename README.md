@@ -20,7 +20,7 @@
 
 「英文」分頁裡的新聞有這些學習功能：
 
-- **閱讀全文**：在 App 內打開整篇英文文章，全文都能逐字查詢、逐段或全文朗讀（The Guardian 和 NPR 不允許擷取，只能開原文）
+- **閱讀全文**（需要閱讀密碼）：在 App 內打開整篇英文文章，全文都能逐字查詢、逐段或全文朗讀（The Guardian 和 NPR 不允許擷取，只能開原文）
 - **點任何單字查中文**：顯示音標、繁體中文解釋、難度（常用／中級／進階），變化形會自動找到原形（went → go）
 - **難字標示**：不在最常用 3000 字裡的單字會加上虛線底線
 - **朗讀**：用手機內建的英文語音朗讀，也可以慢速。iPhone 開啟靜音模式時網頁語音不會有聲音
@@ -32,10 +32,22 @@
 字典資料來自 [ECDICT](https://github.com/skywind3000/ECDICT)（MIT 授權），由 `scripts/build_dict.py` 轉成繁體中文，
 放在 `docs/data/dict/`，查字時只載入需要的字母分檔。
 
-### 閱讀全文怎麼運作
+### 閱讀全文（只限網站擁有者）
 
-`functions/api/article.js` 是 Cloudflare Pages Function。點「閱讀全文」時，它才去抓那一篇文章，
-用 `lib/extract.js` 取出內文段落後回傳，並在 Cloudflare 快取 1 小時。文章不會存進 repo。
+新聞內容有版權，所以「閱讀全文」需要閱讀密碼，只給網站擁有者自己使用。其他人只看得到標題、摘要和原文連結。
+
+- 英文新聞：按「📖 閱讀全文」。第一次會要求輸入閱讀密碼，之後手機會記住
+- 中文新聞：輸入過密碼後，點標題就會在 App 內打開全文（科技新報拒絕連線，仍會開原網站）
+
+設定密碼（只需一次）：
+
+```bash
+gh secret set READER_KEY        # 輸入一組自己想的密碼
+gh workflow run update-news.yml # 讓部署流程把密碼設定到 Cloudflare
+```
+
+運作方式：`functions/api/article.js` 是 Cloudflare Pages Function，檢查 `X-Reader-Key` 標頭等於環境變數
+`READER_KEY` 後，才去抓那一篇文章，用 `lib/extract.js` 取出內文段落，並在 Cloudflare 快取 1 小時。文章不會存進 repo。
 只接受 `lib/extract.js` 裡 `ALLOWED_HOSTS` 名單內的網站；新增網站時，`docs/learn.js` 的 `READER_HOSTS` 也要一起改。
 
 ## 專案結構

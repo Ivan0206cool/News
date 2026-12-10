@@ -164,6 +164,13 @@
     if (item.lang === "en" && window.Learn) return Learn.renderCard(item, state.query);
     var link = el("a", { href: item.link, target: "_blank", rel: "noopener noreferrer" });
     link.appendChild(highlight(item.title, state.query));
+    // 擁有者（已輸入閱讀密碼）點標題時，在 App 內閱讀全文；其他人照常開啟原網站
+    link.addEventListener("click", function (e) {
+      if (window.Learn && Learn.hasReaderKey() && Learn.canRead(item.link)) {
+        e.preventDefault();
+        Learn.openReader(item, item.link, "zh");
+      }
+    });
 
     var summary = null;
     if (item.summary) {
