@@ -215,7 +215,10 @@
 
   // ---------- 資料 ----------
 
+  var lastLoad = 0;
+
   function load() {
+    lastLoad = Date.now();
     return fetch(DATA_URL + "?t=" + Date.now(), { cache: "no-store" })
       .then(function (r) {
         if (!r.ok) throw new Error("HTTP " + r.status);
@@ -248,14 +251,29 @@
     renderList();
   });
 
+  var darkQuery = matchMedia("(prefers-color-scheme: dark)");
+
+  function currentTheme() {
+    return document.documentElement.dataset.theme || (darkQuery.matches ? "dark" : "light");
+  }
+
+  // 讓手機狀態列（theme-color）跟著目前的主題變色
+  function syncThemeColor() {
+    var color = currentTheme() === "dark" ? "#1b1e23" : "#ffffff";
+    document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
+      m.setAttribute("content", color);
+    });
+  }
+
   els.theme.addEventListener("click", function () {
-    var root = document.documentElement;
-    var current = root.dataset.theme ||
-      (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-    var next = current === "dark" ? "light" : "dark";
-    root.dataset.theme = next;
+    var next = currentTheme() === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
     localStorage.setItem("theme", next);
+    syncThemeColor();
   });
+
+  if (darkQuery.addEventListener) darkQuery.addEventListener("change", syncThemeColor);
+  syncThemeColor();
 
   window.addEventListener("hashchange", function () {
     state.category = decodeURIComponent(location.hash.slice(1)) || ALL;
@@ -273,4 +291,18 @@
 
   load();
   setInterval(load, REFRESH_MS);
+
+  // App 從背景回到前景時，如果資料超過 10 分鐘就重新讀取
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible" && state.updated &&
+        Date.now() - lastLoad > REFRESH_MS) {
+      load();
+    }
+  });
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("sw.js").catch(function () {});
+    });
+  }
 })();

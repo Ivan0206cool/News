@@ -11,6 +11,7 @@
 - **來源篩選**：點來源標籤可以隱藏或顯示，設定會記在瀏覽器裡
 - **搜尋**：即時搜尋標題與摘要，符合的文字會標示出來（按 `/` 可直接跳到搜尋框）
 - **深色模式**：預設跟隨系統，也可以手動切換
+- **可安裝成 App**：手機「加入主畫面」後有專屬圖示、全螢幕開啟，沒網路時也能看上次讀到的新聞
 - **自動更新**：GitHub Actions 每小時抓一次新聞；網頁開著時每 10 分鐘重新讀取
 - 保留最近 72 小時的新聞，某個來源暫時抓不到時，已抓到的新聞不會消失
 
@@ -19,8 +20,11 @@
 ```
 feeds.json                      新聞來源設定（名稱、分類、RSS 網址）
 scripts/fetch_news.py           抓取並合併 RSS，輸出 docs/data/news.json（只用標準函式庫）
+scripts/make_icons.py           產生 App 圖示（需要 Pillow）
 docs/                           網站本體（純 HTML / CSS / JS，不需要建置）
   index.html  style.css  app.js
+  manifest.webmanifest  sw.js   App 設定與離線快取
+  icons/  favicon.svg           圖示
   data/news.json                抓下來的新聞資料
 .github/workflows/update-news.yml  每小時自動更新新聞
 ```
@@ -63,6 +67,13 @@ GitHub Actions 每小時抓完新聞後，用 `wrangler pages deploy` 把 `docs/
 > 也可以用 GitHub Pages（Settings → Pages，選 `main` 分支的 `/docs`），但私人 repo 需要 GitHub Pro 等付費方案。
 
 GitHub Actions 在私人 repo 每月有 2000 分鐘免費額度，每小時跑一次大約用掉 720 至 1500 分鐘（每次不足 1 分鐘以 1 分鐘計，含部署約 1 至 2 分鐘）。
+
+## 加到手機主畫面
+
+- **iPhone**：用 Safari 打開網站 → 分享 → 加入主畫面
+- **Android**：用 Chrome 打開網站 → ⋮ → 加到主畫面（或「安裝應用程式」）
+
+圖示由 `scripts/make_icons.py` 產生（需要 `pip install pillow`），改完設計後重新執行即可。
 
 ## 新增或修改新聞來源
 

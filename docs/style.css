@@ -41,8 +41,14 @@
 
 * { box-sizing: border-box; }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
+  -webkit-tap-highlight-color: transparent;
   background: var(--bg);
   color: var(--text);
   font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif;
@@ -62,6 +68,14 @@ body {
   z-index: 10;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
+  /* 全螢幕（加入主畫面）時，頁首延伸到狀態列和瀏海底下 */
+  padding-top: env(safe-area-inset-top);
+}
+
+/* 橫向時避開瀏海 */
+.container {
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
 }
 
 .header-row {
@@ -273,6 +287,7 @@ mark {
   font-size: 0.8rem;
   color: var(--muted);
   text-align: center;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
 }
 
 @media (max-width: 600px) {
