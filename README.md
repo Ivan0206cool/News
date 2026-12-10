@@ -36,15 +36,32 @@ python -m http.server 8000 -d docs    # 啟動本機伺服器
 
 > 不能直接雙擊打開 `docs/index.html`，因為瀏覽器不允許 `file://` 頁面讀取 `news.json`。
 
-## 部署到 GitHub Pages
+## 部署到 Cloudflare Pages（目前使用）
 
-1. 到 repo 的 **Settings → Pages**
-2. **Source** 選 **Deploy from a branch**，Branch 選 `main`，資料夾選 `/docs`，按 Save
-3. 到 **Actions** 分頁，選「更新新聞」→ **Run workflow**，先手動跑一次
+GitHub Actions 每小時抓完新聞後，用 `wrangler pages deploy` 把 `docs/` 直接上傳到 Cloudflare Pages。
+這種直接上傳的方式不佔 Cloudflare 免費方案每月 500 次的建置額度，repo 也可以維持私人。
 
-> GitHub Pages 用在**私人 repo** 需要 GitHub Pro 等付費方案。免費帳號要把 repo 改成公開，或改用其他靜態網站平台（例如 Cloudflare Pages、Netlify），發佈目錄設成 `docs`。
+只需要設定一次：
 
-GitHub Actions 在私人 repo 每月有 2000 分鐘免費額度，每小時跑一次大約用掉 720 分鐘。
+1. 登入 [Cloudflare](https://dash.cloudflare.com)，右側欄或網址裡可以找到 **Account ID**
+2. 到 **My Profile → API Tokens → Create Token → Create Custom Token**，
+   權限加上 **Account → Cloudflare Pages → Edit**，建立後複製 token
+3. 在 repo 資料夾執行（會提示你貼上，輸入的內容不會顯示）：
+   ```bash
+   gh secret set CLOUDFLARE_API_TOKEN
+   gh secret set CLOUDFLARE_ACCOUNT_ID
+   ```
+4. 手動執行一次：`gh workflow run update-news.yml`，或到 **Actions** 分頁按 **Run workflow**
+
+網址會是 `https://news-aggregator.pages.dev`（名稱被用掉時，Cloudflare 會在後面加幾個字元，
+實際網址可在 Cloudflare 的 **Workers & Pages** 頁面看到）。
+想換專案名稱，到 repo 的 **Settings → Secrets and variables → Actions → Variables** 新增 `CF_PAGES_PROJECT`。
+
+沒設定 secrets 時，workflow 仍會正常更新新聞，只是跳過部署。
+
+> 也可以用 GitHub Pages（Settings → Pages，選 `main` 分支的 `/docs`），但私人 repo 需要 GitHub Pro 等付費方案。
+
+GitHub Actions 在私人 repo 每月有 2000 分鐘免費額度，每小時跑一次大約用掉 720 至 1500 分鐘（每次不足 1 分鐘以 1 分鐘計，含部署約 1 至 2 分鐘）。
 
 ## 新增或修改新聞來源
 
