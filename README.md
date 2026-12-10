@@ -1,5 +1,7 @@
 # News：新聞聚合網站
 
+🔗 **網站：<https://news-aggregator-cjk.pages.dev>**
+
 把多家台灣與國際中文媒體的 RSS 整合在同一頁，可依分類、來源篩選，也可以搜尋。
 
 ## 功能
@@ -53,8 +55,7 @@ GitHub Actions 每小時抓完新聞後，用 `wrangler pages deploy` 把 `docs/
    ```
 4. 手動執行一次：`gh workflow run update-news.yml`，或到 **Actions** 分頁按 **Run workflow**
 
-網址會是 `https://news-aggregator.pages.dev`（名稱被用掉時，Cloudflare 會在後面加幾個字元，
-實際網址可在 Cloudflare 的 **Workers & Pages** 頁面看到）。
+網址：<https://news-aggregator-cjk.pages.dev>（Cloudflare 專案名稱 `news-aggregator`）。
 想換專案名稱，到 repo 的 **Settings → Secrets and variables → Actions → Variables** 新增 `CF_PAGES_PROJECT`。
 
 沒設定 secrets 時，workflow 仍會正常更新新聞，只是跳過部署。
