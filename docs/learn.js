@@ -9,7 +9,7 @@
   var WORD_RE = /[A-Za-z]+(?:['’-][A-Za-z]+)*/g;
   var ARTICLE_API = "api/article?url=";
   // 可以在 App 內閱讀全文的網站，要跟 lib/extract.js 的 ALLOWED_HOSTS 一致
-  var READER_HOSTS = ["bbc.co.uk", "bbc.com", "npr.org", "aljazeera.com", "dw.com", "taipeitimes.com", "newsinlevels.com"];
+  var READER_HOSTS = ["bbc.co.uk", "bbc.com", "aljazeera.com", "dw.com", "taipeitimes.com", "newsinlevels.com"];
 
   var h;                 // app.js 提供的工具函式 { el, timeAgo, fullTime, isHttp }
   var shards = {};       // 已載入的字典分檔：letter -> Promise<object>
