@@ -1,0 +1,19 @@
+[
+  { "source": "中央社", "category": "政治", "url": "https://feeds.feedburner.com/rsscna/politics" },
+  { "source": "中央社", "category": "國際", "url": "https://feeds.feedburner.com/rsscna/intworld" },
+  { "source": "中央社", "category": "財經", "url": "https://feeds.feedburner.com/rsscna/finance" },
+  { "source": "中央社", "category": "科技", "url": "https://feeds.feedburner.com/rsscna/technology" },
+  { "source": "自由時報", "category": "國際", "url": "https://news.ltn.com.tw/rss/world.xml" },
+  { "source": "自由時報", "category": "財經", "url": "https://news.ltn.com.tw/rss/business.xml" },
+  { "source": "自由時報", "category": "體育", "url": "https://news.ltn.com.tw/rss/sports.xml" },
+  { "source": "自由時報", "category": "娛樂", "url": "https://news.ltn.com.tw/rss/entertainment.xml" },
+  { "source": "科技新報", "category": "科技", "url": "https://technews.tw/feed/" },
+  { "source": "iThome", "category": "科技", "url": "https://www.ithome.com.tw/rss" },
+  { "source": "BBC 中文", "category": "國際", "url": "https://feeds.bbci.co.uk/zhongwen/trad/rss.xml" },
+  { "source": "德國之聲", "category": "國際", "url": "https://rss.dw.com/rdf/rss-chi-all" },
+  { "source": "法廣 RFI", "category": "國際", "url": "https://www.rfi.fr/tw/rss" },
+  { "source": "公視新聞", "category": "即時", "url": "https://news.pts.org.tw/xml/newsfeed.xml" },
+  { "source": "自由時報", "category": "即時", "url": "https://news.ltn.com.tw/rss/all.xml" },
+  { "source": "Yahoo 新聞", "category": "即時", "url": "https://tw.news.yahoo.com/rss/" },
+  { "source": "ETtoday", "category": "即時", "url": "https://feeds.feedburner.com/ettoday/realtime" }
+]

@@ -1,0 +1,276 @@
+(function () {
+  "use strict";
+
+  var DATA_URL = "data/news.json";
+  var PAGE_SIZE = 30;
+  var REFRESH_MS = 10 * 60 * 1000; // 每 10 分鐘重新讀取一次資料
+  var CATEGORY_ORDER = ["即時", "政治", "國際", "財經", "科技", "體育", "娛樂"];
+  var ALL = "全部";
+
+  var state = {
+    items: [],
+    updated: null,
+    category: decodeURIComponent(location.hash.slice(1)) || ALL,
+    hidden: new Set(JSON.parse(localStorage.getItem("hiddenSources") || "[]")),
+    query: "",
+    shown: PAGE_SIZE
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var els = {
+    categories: $("categories"),
+    sources: $("sources"),
+    list: $("list"),
+    meta: $("meta"),
+    empty: $("empty"),
+    more: $("more"),
+    search: $("search"),
+    theme: $("theme-toggle")
+  };
+
+  // ---------- 工具 ----------
+
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        if (k === "text") node.textContent = attrs[k];
+        else if (k === "className") node.className = attrs[k];
+        else node.setAttribute(k, attrs[k]);
+      });
+    }
+    (children || []).forEach(function (c) { if (c) node.appendChild(c); });
+    return node;
+  }
+
+  function isHttp(url) {
+    return /^https?:\/\//i.test(url || "");
+  }
+
+  function timeAgo(iso) {
+    var diff = (Date.now() - new Date(iso).getTime()) / 1000;
+    if (diff < 60) return "剛剛";
+    if (diff < 3600) return Math.floor(diff / 60) + " 分鐘前";
+    if (diff < 86400) return Math.floor(diff / 3600) + " 小時前";
+    return Math.floor(diff / 86400) + " 天前";
+  }
+
+  function fullTime(iso) {
+    return new Date(iso).toLocaleString("zh-TW", { hour12: false });
+  }
+
+  // 把文字中符合搜尋關鍵字的部分包上 <mark>，全程使用 textContent，不會注入 HTML
+  function highlight(text, query) {
+    var frag = document.createDocumentFragment();
+    if (!query) {
+      frag.appendChild(document.createTextNode(text));
+      return frag;
+    }
+    var lower = text.toLowerCase();
+    var q = query.toLowerCase();
+    var pos = 0;
+    var idx;
+    while ((idx = lower.indexOf(q, pos)) !== -1) {
+      if (idx > pos) frag.appendChild(document.createTextNode(text.slice(pos, idx)));
+      frag.appendChild(el("mark", { text: text.slice(idx, idx + q.length) }));
+      pos = idx + q.length;
+    }
+    if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
+    return frag;
+  }
+
+  // ---------- 篩選 ----------
+
+  function inCategory(item) {
+    return state.category === ALL || item.category === state.category;
+  }
+
+  function matchesQuery(item) {
+    if (!state.query) return true;
+    var q = state.query.toLowerCase();
+    return item.title.toLowerCase().indexOf(q) !== -1 ||
+      (item.summary || "").toLowerCase().indexOf(q) !== -1;
+  }
+
+  function filtered() {
+    return state.items.filter(function (i) {
+      return inCategory(i) && !state.hidden.has(i.source) && matchesQuery(i);
+    });
+  }
+
+  // ---------- 繪製 ----------
+
+  function renderCategories() {
+    var present = new Set(state.items.map(function (i) { return i.category; }));
+    var cats = [ALL].concat(CATEGORY_ORDER.filter(function (c) { return present.has(c); }));
+    present.forEach(function (c) { if (cats.indexOf(c) === -1) cats.push(c); });
+    if (cats.indexOf(state.category) === -1) state.category = ALL;
+
+    els.categories.replaceChildren();
+    els.categories.setAttribute("role", "tablist");
+    cats.forEach(function (c) {
+      var btn = el("button", {
+        type: "button",
+        className: "tab",
+        role: "tab",
+        "aria-selected": String(c === state.category),
+        text: c
+      });
+      btn.addEventListener("click", function () {
+        state.category = c;
+        state.shown = PAGE_SIZE;
+        history.replaceState(null, "", c === ALL ? location.pathname + location.search : "#" + encodeURIComponent(c));
+        render();
+      });
+      els.categories.appendChild(btn);
+    });
+  }
+
+  function renderSources() {
+    var counts = {};
+    state.items.forEach(function (i) {
+      if (inCategory(i)) counts[i.source] = (counts[i.source] || 0) + 1;
+    });
+    var names = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; });
+
+    els.sources.replaceChildren();
+    names.forEach(function (name) {
+      var on = !state.hidden.has(name);
+      var btn = el("button", {
+        type: "button",
+        className: "chip",
+        "aria-pressed": String(on),
+        title: on ? "點一下隱藏「" + name + "」" : "點一下顯示「" + name + "」"
+      }, [
+        document.createTextNode(name),
+        el("span", { className: "count", text: " " + counts[name] })
+      ]);
+      btn.addEventListener("click", function () {
+        if (state.hidden.has(name)) state.hidden.delete(name);
+        else state.hidden.add(name);
+        localStorage.setItem("hiddenSources", JSON.stringify(Array.from(state.hidden)));
+        state.shown = PAGE_SIZE;
+        render();
+      });
+      els.sources.appendChild(btn);
+    });
+  }
+
+  function card(item) {
+    var link = el("a", { href: item.link, target: "_blank", rel: "noopener noreferrer" });
+    link.appendChild(highlight(item.title, state.query));
+
+    var summary = null;
+    if (item.summary) {
+      summary = el("p", { className: "card-summary" });
+      summary.appendChild(highlight(item.summary, state.query));
+    }
+
+    var thumb = null;
+    if (isHttp(item.image)) {
+      thumb = el("img", {
+        className: "thumb",
+        src: item.image,
+        alt: "",
+        loading: "lazy",
+        referrerpolicy: "no-referrer"
+      });
+      thumb.addEventListener("error", function () { thumb.remove(); });
+    }
+
+    return el("li", { className: "card" }, [
+      el("div", { className: "card-body" }, [
+        el("div", { className: "card-meta" }, [
+          el("span", { className: "badge", text: item.source }),
+          el("span", { text: item.category }),
+          el("span", { text: "·" }),
+          el("time", { datetime: item.published, title: fullTime(item.published), text: timeAgo(item.published) })
+        ]),
+        el("h2", { className: "card-title" }, [link]),
+        summary
+      ]),
+      thumb
+    ]);
+  }
+
+  function renderList() {
+    var items = filtered();
+    var page = items.slice(0, state.shown);
+
+    els.list.replaceChildren.apply(els.list, page.map(card));
+    els.empty.hidden = items.length !== 0;
+    els.more.hidden = items.length <= state.shown;
+    els.more.textContent = "載入更多（還有 " + (items.length - state.shown) + " 則）";
+
+    var meta = "共 " + items.length + " 則";
+    if (state.updated) meta += "　·　資料更新於 " + timeAgo(state.updated) + "（" + fullTime(state.updated) + "）";
+    els.meta.textContent = meta;
+  }
+
+  function render() {
+    renderCategories();
+    renderSources();
+    renderList();
+  }
+
+  // ---------- 資料 ----------
+
+  function load() {
+    return fetch(DATA_URL + "?t=" + Date.now(), { cache: "no-store" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (data) {
+        state.items = (data.items || []).filter(function (i) { return i.title && isHttp(i.link); });
+        state.updated = data.updated || null;
+        render();
+      })
+      .catch(function (err) {
+        els.meta.textContent = "無法載入新聞資料（" + err.message + "）。如果是直接開啟檔案，請改用本機伺服器，見 README。";
+      });
+  }
+
+  // ---------- 事件 ----------
+
+  var searchTimer;
+  els.search.addEventListener("input", function () {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(function () {
+      state.query = els.search.value.trim();
+      state.shown = PAGE_SIZE;
+      renderList();
+    }, 150);
+  });
+
+  els.more.addEventListener("click", function () {
+    state.shown += PAGE_SIZE;
+    renderList();
+  });
+
+  els.theme.addEventListener("click", function () {
+    var root = document.documentElement;
+    var current = root.dataset.theme ||
+      (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    var next = current === "dark" ? "light" : "dark";
+    root.dataset.theme = next;
+    localStorage.setItem("theme", next);
+  });
+
+  window.addEventListener("hashchange", function () {
+    state.category = decodeURIComponent(location.hash.slice(1)) || ALL;
+    state.shown = PAGE_SIZE;
+    render();
+  });
+
+  // 按 / 快速聚焦搜尋框
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "/" && document.activeElement !== els.search) {
+      e.preventDefault();
+      els.search.focus();
+    }
+  });
+
+  load();
+  setInterval(load, REFRESH_MS);
+})();

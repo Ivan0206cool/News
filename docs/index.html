@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>新聞聚合</title>
+  <meta name="description" content="整合台灣與國際中文新聞來源的新聞聚合網站">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📰</text></svg>">
+  <link rel="stylesheet" href="style.css">
+  <script>
+    // 在畫面出現前套用主題，避免閃爍
+    (function () {
+      var t = localStorage.getItem("theme");
+      if (t) document.documentElement.dataset.theme = t;
+    })();
+  </script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-row">
+      <h1 class="logo">新聞聚合</h1>
+      <div class="search">
+        <input id="search" type="search" placeholder="搜尋標題或內容…" aria-label="搜尋新聞" autocomplete="off">
+      </div>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="切換深色模式" title="切換深色模式">◐</button>
+    </div>
+    <nav class="container tabs" id="categories" aria-label="分類"></nav>
+  </header>
+
+  <main class="container">
+    <section class="toolbar">
+      <div class="sources" id="sources" aria-label="新聞來源"></div>
+      <p class="meta" id="meta" aria-live="polite">載入中…</p>
+    </section>
+
+    <ol class="news-list" id="list"></ol>
+
+    <p class="empty" id="empty" hidden>沒有符合條件的新聞。</p>
+    <div class="more-wrap">
+      <button id="more" class="more-btn" type="button" hidden>載入更多</button>
+    </div>
+  </main>
+
+  <footer class="site-footer container">
+    新聞內容版權屬於各原始媒體，本站僅提供標題、摘要與原文連結。資料每小時自動更新。
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
