@@ -23,6 +23,7 @@
   { "source": "泛科學", "category": "科普", "url": "https://pansci.asia/feed" },
   { "source": "研之有物", "category": "科普", "url": "https://research.sinica.edu.tw/feed/" },
   { "source": "CASE 報科學", "category": "科普", "url": "https://case.ntu.edu.tw/blog/?feed=rss2" },
+  { "source": "數學傳播", "category": "科普", "type": "mathmedia", "keep_days": 200, "url": "https://www.math.sinica.edu.tw/mathmedia" },
   { "source": "Quanta Magazine", "category": "科普", "lang": "en", "url": "https://www.quantamagazine.org/feed/" },
   { "source": "報導者", "category": "文章", "url": "https://www.twreporter.org/a/rss2.xml" },
   { "source": "換日線", "category": "文章", "url": "https://crossing.cw.com.tw/rss" },

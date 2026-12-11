@@ -217,8 +217,113 @@ def download(url: str) -> bytes:
         return result.stdout
 
 
+# ---------- 數學傳播：沒有 RSS，從網站首頁抓最新一期的文章 ----------
+
+MM_BASE = "https://www.math.sinica.edu.tw"
+MM_ISSUE_RE = re.compile(r"出版日期:\s*(\d{4}),\s*(\d{1,2})月")
+MM_COVER_RE = re.compile(r'<img src="(/uploads/[^"]+)"')
+MM_ITEM_RE = re.compile(r'<a class="text-4" href="(/mathmedia/journals/\d+)">([\s\S]*?)</a>\s*<p class="mb-0">([\s\S]*?)</p>')
+MM_SKIP_RE = re.compile(r"編者的話")
+MM_ABSTRACT_RE = re.compile(r"摘要\s*[:：]\s*([\s\S]+?)(?:關鍵字\s*[:：]|$)")
+MM_BODY_RE = re.compile(r"Download PDF\s*全文\s*([\s\S]+)")  # 沒有摘要的文章改用內文開頭
+
+# 上一次的 news.json，讓數學傳播已抓過的文章不必每次重抓文章頁
+PREVIOUS: dict[str, dict] = {}
+
+SUPERSCRIPT = str.maketrans("0123456789+-=()n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ")
+SUBSCRIPT = str.maketrans("0123456789+-=()", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎")
+LATEX_SYMBOLS = {
+    "lt": "<", "gt": ">", "cdot": "·", "times": "×", "div": "÷", "le": "≤", "leq": "≤", "ge": "≥", "geq": "≥",
+    "ne": "≠", "neq": "≠", "pm": "±", "infty": "∞", "approx": "≈", "equiv": "≡", "in": "∈",
+    "to": "→", "rightarrow": "→", "Rightarrow": "⇒", "angle": "∠", "triangle": "△", "circ": "°",
+    "ldots": "…", "cdots": "⋯", "quad": " ", "qquad": " ", "sum": "∑", "prod": "∏", "int": "∫",
+    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "Delta": "Δ", "epsilon": "ε",
+    "varepsilon": "ε", "theta": "θ", "lambda": "λ", "mu": "μ", "pi": "π", "rho": "ρ",
+    "sigma": "σ", "phi": "φ", "omega": "ω", "Omega": "Ω",
+    "sin": " sin", "cos": " cos", "tan": " tan", "log": " log", "ln": " ln", "exp": " exp",
+}
+
+
+def _script(text: str, table: dict, mark: str) -> str:
+    converted = text.translate(table)
+    if all(a != b for a, b in zip(text, converted)):
+        return converted
+    return f"{mark}({text})" if len(text) > 1 else f"{mark}{text}"
+
+
+def latex_to_text(text: str) -> str:
+    """把標題、摘要裡簡單的 LaTeX 公式轉成可讀文字，例如 $f(x^2)$ -> f(x²)。"""
+
+    def convert(m: re.Match) -> str:
+        t = m.group(1)
+        t = re.sub(r"\^\{([^{}]*)\}|\^(\w)", lambda x: _script(x[1] or x[2], SUPERSCRIPT, "^"), t)
+        t = re.sub(r"_\{([^{}]*)\}|_(\w)", lambda x: _script(x[1] or x[2], SUBSCRIPT, "_"), t)
+        frac = lambda x: "/".join(p if len(p) <= 2 else f"({p})" for p in (x[1], x[2]))
+        t = re.sub(r"\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}", frac, t)
+        t = re.sub(r"\\sqrt\{([^{}]*)\}", r"√(\1)", t)
+        t = re.sub(r"\\(left|right)\b", "", t)
+        t = re.sub(r"\\([A-Za-z]+)", lambda x: LATEX_SYMBOLS.get(x[1], x[1]), t)
+        return t.replace("{", "").replace("}", "").replace("\\", "")
+
+    text = re.sub(r"\\begin\{(\w+\*?)\}[\s\S]*?\\end\{\1\}", " … ", text)  # 多行公式直接省略
+    text = re.sub(r"\$\$([\s\S]+?)\$\$", convert, text)
+    text = re.sub(r"\$([^$]+)\$", convert, text)
+    return text.replace("$", "")
+
+
+def mathmedia_abstract(page: str) -> str:
+    body = re.sub(r"<(script|style)\b[\s\S]*?</\1>", " ", page, flags=re.I)
+    text = SPACE_RE.sub(" ", html.unescape(TAG_RE.sub(" ", body)))
+    m = MM_ABSTRACT_RE.search(text) or MM_BODY_RE.search(text)
+    return clean_text(latex_to_text(m[1][:600])) if m else ""
+
+
+def fetch_mathmedia(feed: dict) -> list[dict]:
+    page = download(feed["url"]).decode("utf-8", "replace")
+    m = MM_ISSUE_RE.search(page)
+    if not m:
+        raise ValueError("找不到出版日期，網站版面可能改了")
+    issue = datetime(int(m[1]), int(m[2]), 1, tzinfo=TAIWAN_TZ).astimezone(timezone.utc)
+    section = page[m.start():]
+    section = section[:section.find("</section>")] if "</section>" in section else section
+    cover = MM_COVER_RE.search(section)
+
+    items = []
+    for href, title_html, authors_html in MM_ITEM_RE.findall(section):
+        title = latex_to_text(clean_text(title_html, limit=200))
+        if MM_SKIP_RE.search(title):
+            continue
+        link = MM_BASE + href
+        old = PREVIOUS.get(link)
+        if old and old.get("summary"):
+            summary = old["summary"]
+        else:
+            authors = clean_text(authors_html, limit=100).strip(" ,")
+            try:
+                abstract = mathmedia_abstract(download(link).decode("utf-8", "replace"))
+            except Exception:  # 摘要抓不到時只顯示作者
+                abstract = ""
+            summary = "｜".join(part for part in (authors, abstract) if part)
+        items.append({
+            "title": title,
+            "link": link,
+            "summary": summary,
+            "image": MM_BASE + cover[1] if cover else "",
+            "source": feed["source"],
+            "category": feed["category"],
+            "lang": "zh",
+            "published": issue.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "_guessed": False,
+        })
+    if not items:
+        raise ValueError("找不到文章，網站版面可能改了")
+    return items
+
+
 def fetch(feed: dict, fetched_at: datetime) -> tuple[dict, list[dict], str | None]:
     try:
+        if feed.get("type") == "mathmedia":
+            return feed, fetch_mathmedia(feed), None
         return feed, parse_feed(download(feed["url"]), feed, fetched_at), None
     except Exception as exc:  # 單一來源失敗不影響其他來源
         return feed, [], f"{type(exc).__name__}: {exc}"
@@ -234,11 +339,12 @@ def load_previous() -> list[dict]:
 def main() -> int:
     feeds = json.loads(FEEDS_FILE.read_text(encoding="utf-8"))
     now = datetime.now(timezone.utc)
+    previous = {i.get("link", ""): i for i in load_previous()}
+    PREVIOUS.update(previous)
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(lambda f: fetch(f, now), feeds))
 
-    previous = {i.get("link", ""): i for i in load_previous()}
     merged: dict[str, dict] = {}
     failed = 0
     # feeds.json 的順序決定同一則新聞重複時保留哪個分類，越前面越優先
@@ -264,12 +370,14 @@ def main() -> int:
 
     news_cutoff = since(timedelta(hours=KEEP_HOURS))
     long_cutoff = since(timedelta(days=KEEP_DAYS_LONG_FORM))
+    # feeds.json 可以用 keep_days 個別指定保留天數（例如季刊）
+    source_cutoff = {f["source"]: since(timedelta(days=f["keep_days"])) for f in feeds if "keep_days" in f}
     news, long_form = [], []
     for i in merged.values():
         if not i.get("link"):
             continue
         if i.get("category") in LONG_FORM:
-            if i.get("published", "") >= long_cutoff:
+            if i.get("published", "") >= source_cutoff.get(i.get("source"), long_cutoff):
                 long_form.append(i)
         elif i.get("published", "") >= news_cutoff:
             news.append(i)
