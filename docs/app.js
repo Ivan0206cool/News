@@ -27,7 +27,8 @@
     more: $("more"),
     search: $("search"),
     theme: $("theme-toggle"),
-    vocabBtn: $("vocab-btn")
+    vocabBtn: $("vocab-btn"),
+    refresh: $("refresh-btn")
   };
 
   // ---------- 工具 ----------
@@ -304,6 +305,18 @@
 
   if (darkQuery.addEventListener) darkQuery.addEventListener("change", syncThemeColor);
   syncThemeColor();
+
+  // 手動重新整理：轉圈至少 0.6 秒，讓人看得出有在讀取
+  els.refresh.addEventListener("click", function () {
+    if (els.refresh.classList.contains("spinning")) return;
+    els.refresh.classList.add("spinning");
+    els.refresh.setAttribute("aria-busy", "true");
+    var minSpin = new Promise(function (resolve) { setTimeout(resolve, 600); });
+    Promise.all([load(), minSpin]).then(function () {
+      els.refresh.classList.remove("spinning");
+      els.refresh.removeAttribute("aria-busy");
+    });
+  });
 
   els.vocabBtn.addEventListener("click", function () {
     location.hash = "#" + encodeURIComponent(VOCAB);
