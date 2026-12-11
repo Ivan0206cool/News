@@ -1,0 +1,17 @@
+# 每小時觸發 GitHub Actions 的「更新新聞」workflow。
+# GitHub 內建的 schedule 常延遲或整段跳過，改由 Cloudflare Cron Trigger 準時呼叫。
+name = "news-cron"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = false   # 不需要公開網址，只靠排程執行
+
+[triggers]
+crons = ["7 * * * *"]  # 每小時第 7 分鐘（UTC）
+
+[vars]
+GITHUB_REPO = "Ivan0206cool/News"
+WORKFLOW = "update-news.yml"
+BRANCH = "main"
+
+# secret：NEWS_DISPATCH_TOKEN（GitHub fine-grained token，Actions: Read and write）
+# 由 .github/workflows/deploy-trigger.yml 從 GitHub secret 同名值設定進來

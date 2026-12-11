@@ -1,9 +1,14 @@
 name: 更新新聞
 
 on:
-  schedule:
-    - cron: "7 * * * *"   # 每小時第 7 分鐘（UTC）
-  workflow_dispatch:       # 可在 Actions 頁面手動執行
+  # 每小時的更新由 Cloudflare Worker（trigger/）呼叫 workflow_dispatch 觸發。
+  # GitHub 內建的 schedule 不可靠（常延遲或整段跳過），所以不用。
+  workflow_dispatch:       # 也可在 Actions 頁面手動執行
+    inputs:
+      scheduled:
+        description: "由排程觸發（跳過設定閱讀全文密碼）"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -74,7 +79,7 @@ jobs:
 
       # 閱讀全文的密碼：GitHub secret READER_KEY → Cloudflare Pages 環境變數（排程更新時不必每次設定）
       - name: 設定閱讀全文密碼
-        if: steps.cf.outputs.enabled == 'true' && github.event_name != 'schedule'
+        if: steps.cf.outputs.enabled == 'true' && !inputs.scheduled
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

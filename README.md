@@ -13,7 +13,7 @@
 - **搜尋**：即時搜尋標題與摘要，符合的文字會標示出來（按 `/` 可直接跳到搜尋框）
 - **深色模式**：預設跟隨系統，也可以手動切換
 - **可安裝成 App**：手機「加入主畫面」後有專屬圖示、全螢幕開啟，沒網路時也能看上次讀到的新聞
-- **自動更新**：GitHub Actions 每小時抓一次新聞；網頁開著時每 10 分鐘重新讀取
+- **自動更新**：Cloudflare Worker 每小時觸發 GitHub Actions 抓一次新聞；網頁開著時每 10 分鐘重新讀取
 - 保留最近 72 小時的新聞，某個來源暫時抓不到時，已抓到的新聞不會消失
 
 ## 用英文新聞學英文
@@ -67,6 +67,7 @@ scripts/build_dict.py           把 ECDICT 轉成繁體中文字典（需要 ope
 promo/                          使用說明圖（不會部署到網站）
 functions/api/article.js        閱讀全文 API（Cloudflare Pages Function）
 lib/extract.js                  從新聞網頁擷取內文段落
+trigger/                        每小時觸發更新新聞的 Cloudflare Worker（Cron Trigger）
 docs/                           網站本體（純 HTML / CSS / JS，不需要建置）
   index.html  style.css  app.js
   learn.js                      英文學習功能（查字、朗讀、生字本）
@@ -74,7 +75,8 @@ docs/                           網站本體（純 HTML / CSS / JS，不需要�
   icons/  favicon.svg           圖示
   data/news.json                抓下來的新聞資料
   data/dict/                    英漢字典（a.json … z.json）與常用字清單 easy.json
-.github/workflows/update-news.yml  每小時自動更新新聞
+.github/workflows/update-news.yml     抓新聞並部署網站
+.github/workflows/deploy-trigger.yml  部署 trigger/ 的 Worker
 ```
 
 ## 在本機執行
@@ -92,7 +94,7 @@ python -m http.server 8000 -d docs    # 啟動本機伺服器
 
 ## 部署到 Cloudflare Pages（目前使用）
 
-GitHub Actions 每小時抓完新聞後，用 `wrangler pages deploy` 把 `docs/` 直接上傳到 Cloudflare Pages。
+每小時抓完新聞後，用 `wrangler pages deploy` 把 `docs/` 直接上傳到 Cloudflare Pages。
 這種直接上傳的方式不佔 Cloudflare 免費方案每月 500 次的建置額度，repo 也可以維持私人。
 
 只需要設定一次：
@@ -111,6 +113,21 @@ GitHub Actions 每小時抓完新聞後，用 `wrangler pages deploy` 把 `docs/
 想換專案名稱，到 repo 的 **Settings → Secrets and variables → Actions → Variables** 新增 `CF_PAGES_PROJECT`。
 
 沒設定 secrets 時，workflow 仍會正常更新新聞，只是跳過部署。
+
+### 每小時自動更新（Cloudflare Worker）
+
+GitHub 內建的 `schedule` 排程常延遲或整段跳過，所以改用 `trigger/` 裡的 Cloudflare Worker：
+它用 Cron Trigger 每小時第 7 分鐘呼叫 GitHub API，執行一次 `update-news.yml`。只需要設定一次：
+
+1. GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**：
+   Repository access 只選這個 repo，Permissions 的 **Actions** 設為 **Read and write**，建立後複製 token
+2. 在 repo 的 **Settings → Secrets and variables → Actions** 新增 secret `NEWS_DISPATCH_TOKEN`，貼上剛才的 token
+3. Cloudflare 的 API token（`CLOUDFLARE_API_TOKEN`）要多加 **Account → Workers Scripts → Edit** 權限
+   （到 My Profile → API Tokens，編輯原本的 token 即可，token 值不變）
+4. 到 **Actions** 分頁執行一次「部署排程觸發器」
+
+之後改 `trigger/` 裡的檔案，推上 GitHub 就會自動重新部署。執行紀錄可以在 Cloudflare 的
+**Workers & Pages → news-cron → Logs** 查看。GitHub token 過期時，換新的 secret 後再執行一次「部署排程觸發器」。
 
 > 也可以用 GitHub Pages（Settings → Pages，選 `main` 分支的 `/docs`），但私人 repo 需要 GitHub Pro 等付費方案。
 
