@@ -12,7 +12,8 @@
   // 可以在 App 內閱讀全文的網站，要跟 lib/extract.js 的 ALLOWED_HOSTS 一致
   var READER_HOSTS = ["bbc.co.uk", "bbc.com", "aljazeera.com", "dw.com", "taipeitimes.com", "newsinlevels.com",
     "cna.com.tw", "ltn.com.tw", "pts.org.tw", "ettoday.net", "rfi.fr", "ithome.com.tw",
-    "tw.news.yahoo.com", "tw.stock.yahoo.com", "tw.sports.yahoo.com"];
+    "tw.news.yahoo.com", "tw.stock.yahoo.com", "tw.sports.yahoo.com",
+    "pansci.asia", "research.sinica.edu.tw", "case.ntu.edu.tw", "twreporter.org", "quantamagazine.org", "aeon.co"];
 
   var h;                 // app.js 提供的工具函式 { el, timeAgo, fullTime, isHttp }
   var shards = {};       // 已載入的字典分檔：letter -> Promise<object>

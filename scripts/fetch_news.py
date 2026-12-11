@@ -9,8 +9,11 @@ from __future__ import annotations
 import html
 import json
 import re
+import shutil
 import ssl
+import subprocess
 import sys
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
@@ -25,7 +28,10 @@ OUTPUT_FILE = ROOT / "docs" / "data" / "news.json"
 USER_AGENT = "Mozilla/5.0 (compatible; NewsAggregator/1.0)"
 TIMEOUT = 20          # 每個來源的逾時秒數
 KEEP_HOURS = 72       # 保留多久以內的新聞
-MAX_ITEMS = 1500      # news.json 最多保留幾則
+MAX_ITEMS = 1500      # news.json 最多保留幾則新聞（不含下面的長文分類）
+# 科普、文章這類長文更新慢、也不會過時，保留比較久，且不計入 MAX_ITEMS
+LONG_FORM = {"科普", "文章"}
+KEEP_DAYS_LONG_FORM = 30
 SUMMARY_LEN = 150     # 中文摘要最多幾個字
 SUMMARY_LEN_EN = 320  # 英文摘要最多幾個字元（英文同樣內容需要比較多字元）
 
@@ -39,6 +45,7 @@ IMG_RE = re.compile(r"<img[^>]+src=[\"']([^\"']+)[\"']", re.I)
 SPACE_RE = re.compile(r"\s+")
 LEVEL_RE = re.compile(r"\s*[–—-]\s*level\s*(\d)\s*$", re.I)        # News in Levels 標題結尾
 LEADING_STAMP_RE = re.compile(r"^\d{1,2}-\d{1,2}-\d{4}\s+\d{1,2}:\d{2}\s+")  # 摘要開頭的日期
+WP_FOOTER_RE = re.compile(r"\s*The post .+ appeared first on .+$")             # WordPress 摘要結尾的固定句
 DATE_ONLY_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
 TAIWAN_TZ = timezone(timedelta(hours=8))
 
@@ -68,6 +75,7 @@ def clean_text(raw: str, limit: int = SUMMARY_LEN) -> str:
     text = SPACE_RE.sub(" ", text).strip()
     text = text.replace("[…]", "").replace("[...]", "").strip()
     text = LEADING_STAMP_RE.sub("", text)
+    text = WP_FOOTER_RE.sub("", text)
     if len(text) > limit:
         cut = text[:limit]
         if " " in cut and limit == SUMMARY_LEN_EN:
@@ -114,7 +122,7 @@ def find_image(item: ET.Element, *html_blobs: str) -> str:
 
 
 def parse_feed(data: bytes, feed: dict, fetched_at: datetime) -> list[dict]:
-    root = ET.fromstring(data)
+    root = ET.fromstring(data.lstrip())  # 有些網站（例如 CASE 報科學）在 XML 宣告前多了空行
     items = [el for el in root.iter() if local(el.tag) in ("item", "entry")]
     lang = feed.get("lang", "zh")
     summary_len = SUMMARY_LEN_EN if lang == "en" else SUMMARY_LEN
@@ -190,12 +198,28 @@ def merge_levels(items: list[dict]) -> list[dict]:
     return out
 
 
-def fetch(feed: dict, fetched_at: datetime) -> tuple[dict, list[dict], str | None]:
-    req = urllib.request.Request(feed["url"], headers={"User-Agent": USER_AGENT})
+def download(url: str) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT, context=SSL_CONTEXT) as resp:
-            data = resp.read()
-        return feed, parse_feed(data, feed, fetched_at), None
+            return resp.read()
+    except urllib.error.HTTPError as exc:
+        # 有些網站（例如研之有物）依連線特徵擋掉 Python，但接受 curl，被拒絕時改用 curl 再試一次
+        curl = shutil.which("curl")
+        if exc.code != 403 or not curl:
+            raise
+        result = subprocess.run(
+            [curl, "-sSfL", "--max-time", str(TIMEOUT), "-A", USER_AGENT, url],
+            capture_output=True, timeout=TIMEOUT + 5,
+        )
+        if result.returncode != 0:
+            raise
+        return result.stdout
+
+
+def fetch(feed: dict, fetched_at: datetime) -> tuple[dict, list[dict], str | None]:
+    try:
+        return feed, parse_feed(download(feed["url"]), feed, fetched_at), None
     except Exception as exc:  # 單一來源失敗不影響其他來源
         return feed, [], f"{type(exc).__name__}: {exc}"
 
@@ -235,10 +259,23 @@ def main() -> int:
     for link, item in previous.items():
         merged.setdefault(link, item)
 
-    cutoff = (now - timedelta(hours=KEEP_HOURS)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    items = [i for i in merged.values() if i.get("link") and i.get("published", "") >= cutoff]
+    def since(delta: timedelta) -> str:
+        return (now - delta).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    news_cutoff = since(timedelta(hours=KEEP_HOURS))
+    long_cutoff = since(timedelta(days=KEEP_DAYS_LONG_FORM))
+    news, long_form = [], []
+    for i in merged.values():
+        if not i.get("link"):
+            continue
+        if i.get("category") in LONG_FORM:
+            if i.get("published", "") >= long_cutoff:
+                long_form.append(i)
+        elif i.get("published", "") >= news_cutoff:
+            news.append(i)
+    news.sort(key=lambda i: i["published"], reverse=True)
+    items = news[:MAX_ITEMS] + long_form
     items.sort(key=lambda i: i["published"], reverse=True)
-    items = items[:MAX_ITEMS]
 
     if failed == len(feeds):
         print("所有來源都失敗，不更新 news.json", file=sys.stderr)

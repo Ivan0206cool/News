@@ -4,7 +4,7 @@
   var DATA_URL = "data/news.json";
   var PAGE_SIZE = 30;
   var REFRESH_MS = 10 * 60 * 1000; // 每 10 分鐘重新讀取一次資料
-  var CATEGORY_ORDER = ["即時", "政治", "國際", "英文", "財經", "科技", "體育", "娛樂"];
+  var CATEGORY_ORDER = ["即時", "政治", "國際", "英文", "財經", "科技", "科普", "文章", "體育", "娛樂"];
   var ALL = "全部";
   var VOCAB = "生字本";
 
