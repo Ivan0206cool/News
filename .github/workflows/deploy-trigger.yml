@@ -26,14 +26,9 @@ jobs:
         with:
           node-version: "22"
 
-      # CLOUDFLARE_API_TOKEN 需要 Account → Workers Scripts → Edit 權限
+      # CLOUDFLARE_API_TOKEN 需要 Account → Workers Scripts → Edit 權限。
+      # GitHub token 跟著程式一起上傳（--secrets-file），不另外呼叫 secrets API。
       - name: 部署 Worker
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --yes wrangler@4 deploy
-
-      - name: 設定 GitHub token
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -43,4 +38,7 @@ jobs:
             echo "::error::尚未設定 GitHub secret NEWS_DISPATCH_TOKEN，Worker 無法觸發更新"
             exit 1
           fi
-          printf '%s' "$NEWS_DISPATCH_TOKEN" | npx --yes wrangler@4 secret put NEWS_DISPATCH_TOKEN
+          secrets="$RUNNER_TEMP/secrets.json"
+          jq -n --arg t "$NEWS_DISPATCH_TOKEN" '{NEWS_DISPATCH_TOKEN: $t}' > "$secrets"
+          npx --yes wrangler@4 deploy --secrets-file "$secrets"
+          rm -f "$secrets"
