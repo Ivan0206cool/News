@@ -36,7 +36,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # 排隊等太久時，觸發當下的版本可能已經過時，一律從 main 最新版本開始
       - uses: actions/checkout@v4
+        with:
+          ref: main
 
       - uses: actions/setup-python@v5
         with:
@@ -49,14 +52,25 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/data/news.json
-          if git diff --cached --quiet; then
-            echo "沒有新的新聞"
-            exit 0
-          fi
-          git commit -m "更新新聞 $(date -u +'%Y-%m-%d %H:%M UTC')"
-          git pull --rebase
-          git push
+          # news.json 是整份重新產生的，不嘗試合併：push 被拒絕時，從 main 最新版本重新抓一次
+          # （抓取會沿用上一份 news.json 的內容，所以不會遺漏別人剛推上去的資料）
+          for attempt in 1 2 3; do
+            git add docs/data/news.json
+            if git diff --cached --quiet; then
+              echo "沒有新的新聞"
+              exit 0
+            fi
+            git commit -q -m "更新新聞 $(date -u +'%Y-%m-%d %H:%M UTC')"
+            if git push; then
+              exit 0
+            fi
+            echo "main 有新的提交，從最新版本重新抓取（第 $attempt 次）"
+            git fetch -q origin main
+            git reset -q --hard origin/main
+            python scripts/fetch_news.py
+          done
+          echo "::error::連續 3 次 push 失敗"
+          exit 1
 
       # 以下步驟需要先在 repo 的 Settings → Secrets 設定
       # CLOUDFLARE_API_TOKEN 和 CLOUDFLARE_ACCOUNT_ID，沒設定時會自動跳過
