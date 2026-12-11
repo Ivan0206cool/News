@@ -737,6 +737,47 @@ body.reader-open { overflow: hidden; }
   letter-spacing: 0.02em;
 }
 
+/* 數學傳播：小標題、圖片、圖說、參考文獻、公式 */
+.reader-h {
+  margin: 1.6em 0 0.6em;
+  font-size: 1.2rem;
+  line-height: 1.5;
+}
+
+.reader-fig {
+  margin: 1em 0 0.3em;
+  text-align: center;
+}
+
+.reader-fig img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+  background: #fff;  /* 圖多半是透明底的黑線，深色模式下也要看得到 */
+}
+
+.reader-caption {
+  margin: 0 0 1.2em;
+  color: var(--muted);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.reader-ref {
+  margin: 0 0 0.6em;
+  padding-left: 6px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+/* 太寬的公式可以左右滑動，不會撐破畫面 */
+.has-math mjx-container[display="true"] {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
 /* 閱讀密碼 */
 .key-box {
   margin: 8px 0 16px;

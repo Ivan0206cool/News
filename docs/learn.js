@@ -13,7 +13,10 @@
   var READER_HOSTS = ["bbc.co.uk", "bbc.com", "aljazeera.com", "dw.com", "taipeitimes.com", "newsinlevels.com",
     "cna.com.tw", "ltn.com.tw", "pts.org.tw", "ettoday.net", "rfi.fr", "ithome.com.tw",
     "tw.news.yahoo.com", "tw.stock.yahoo.com", "tw.sports.yahoo.com",
-    "pansci.asia", "research.sinica.edu.tw", "case.ntu.edu.tw", "twreporter.org", "quantamagazine.org", "aeon.co"];
+    "pansci.asia", "research.sinica.edu.tw", "case.ntu.edu.tw", "twreporter.org", "quantamagazine.org", "aeon.co",
+    "math.sinica.edu.tw"];
+  // 有公式的文章（數學傳播）才載入 MathJax，跟官網用同一個主要版本
+  var MATHJAX_SRC = "https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js";
 
   var h;                 // app.js 提供的工具函式 { el, timeAgo, fullTime, isHttp }
   var shards = {};       // 已載入的字典分檔：letter -> Promise<object>
@@ -479,6 +482,42 @@
     return articles[url];
   }
 
+  // ---------- 公式（MathJax） ----------
+
+  var mathjax = null;
+
+  function loadMathJax() {
+    if (!mathjax) {
+      mathjax = new Promise(function (resolve, reject) {
+        window.MathJax = {
+          tex: { inlineMath: { "[+]": [["$", "$"]] }, tags: "ams" },
+          startup: { typeset: false }
+        };
+        var script = document.createElement("script");
+        script.src = MATHJAX_SRC;
+        script.async = true;
+        script.onload = function () { window.MathJax.startup.promise.then(resolve, reject); };
+        script.onerror = function () { mathjax = null; reject(new Error("公式元件載入失敗")); };
+        document.head.appendChild(script);
+      });
+    }
+    return mathjax;
+  }
+
+  // 中文文章的段落：文字之外，數學傳播還有小標題、圖片、圖說、參考文獻
+  function zhBlock(block) {
+    if (typeof block === "string") return h.el("p", { className: "reader-p", text: block });
+    if (block.h) return h.el("h2", { className: "reader-h", text: block.h });
+    if (block.caption) return h.el("p", { className: "reader-caption", text: block.caption });
+    if (block.ref) return h.el("p", { className: "reader-ref", text: block.ref });
+    if (block.img && h.isHttp(block.img)) {
+      return h.el("figure", { className: "reader-fig" }, [
+        h.el("img", { src: block.img, alt: "", loading: "lazy", decoding: "async" })
+      ]);
+    }
+    return null;
+  }
+
   function closeReader(fromHistory) {
     if (!reader || reader.hidden) return;
     stopSpeech();
@@ -575,9 +614,17 @@
       if (reader.hidden) return;
       var paras = [];
       if (!english) {
-        var zh = data.paragraphs.map(function (text) { return h.el("p", { className: "reader-p", text: text }); });
+        var zh = data.paragraphs.map(zhBlock).filter(Boolean);
         zh.push(sourceNote());
         body.replaceChildren.apply(body, zh);
+        if (data.math) {
+          body.classList.add("has-math");
+          loadMathJax().then(function () {
+            return window.MathJax.typesetPromise([body]);
+          }).catch(function () {
+            body.insertBefore(h.el("p", { className: "sheet-empty", text: "公式無法顯示，請改到原網站閱讀。" }), body.firstChild);
+          });
+        }
         return;
       }
       var nodes = data.paragraphs.map(function (text, index) {
