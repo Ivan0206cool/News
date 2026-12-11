@@ -197,7 +197,10 @@
           el("span", { className: "badge", text: item.source }),
           el("span", { text: item.category }),
           el("span", { text: "·" }),
-          el("time", { datetime: item.published, title: fullTime(item.published), text: timeAgo(item.published) })
+          // 季刊（數學傳播）顯示哪一年第幾季，「幾個月前」對季刊沒有意義
+          item.issue
+            ? el("span", { text: item.issue })
+            : el("time", { datetime: item.published, title: fullTime(item.published), text: timeAgo(item.published) })
         ]),
         el("h2", { className: "card-title" }, [link]),
         summary

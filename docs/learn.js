@@ -638,7 +638,8 @@
     var article = h.el("article", { className: "reader-article container" + (english ? "" : " reader-zh") }, [
       h.el("div", { className: "card-meta" }, [
         h.el("span", { className: "badge", text: item.source }),
-        english ? h.el("span", { className: "badge badge-en", text: "EN" }) : null
+        english ? h.el("span", { className: "badge badge-en", text: "EN" }) : null,
+        item.issue ? h.el("span", { text: item.issue }) : null
       ]),
       title,
       english ? hint : null,

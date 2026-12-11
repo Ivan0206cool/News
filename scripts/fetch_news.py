@@ -221,6 +221,7 @@ def download(url: str) -> bytes:
 
 MM_BASE = "https://www.math.sinica.edu.tw"
 MM_ISSUE_RE = re.compile(r"出版日期:\s*(\d{4}),\s*(\d{1,2})月")
+MM_VOLUME_RE = re.compile(r"第\s*(\d+)\s*卷\s*第\s*(\d+)\s*期")  # 首頁「最新卷期」，在出版日期前面
 MM_COVER_RE = re.compile(r'<img src="(/uploads/[^"]+)"')
 MM_ITEM_RE = re.compile(r'<a class="text-4" href="(/mathmedia/journals/\d+)">([\s\S]*?)</a>\s*<p class="mb-0">([\s\S]*?)</p>')
 MM_SKIP_RE = re.compile(r"編者的話")
@@ -284,6 +285,14 @@ def fetch_mathmedia(feed: dict) -> list[dict]:
     if not m:
         raise ValueError("找不到出版日期，網站版面可能改了")
     issue = datetime(int(m[1]), int(m[2]), 1, tzinfo=TAIWAN_TZ).astimezone(timezone.utc)
+    # 季刊一年四期，第幾期就是第幾季，例如「2026 年第 3 季 · 第 50 卷第 3 期」
+    volume = None
+    for volume in MM_VOLUME_RE.finditer(page[:m.start()]):
+        pass  # 取最靠近出版日期的那一個
+    quarter = int(volume[2]) if volume else (int(m[2]) + 2) // 3
+    issue_label = f"{m[1]} 年第 {quarter} 季"
+    if volume:
+        issue_label += f" · 第 {volume[1]} 卷第 {volume[2]} 期"
     section = page[m.start():]
     section = section[:section.find("</section>")] if "</section>" in section else section
     cover = MM_COVER_RE.search(section)
@@ -312,6 +321,7 @@ def fetch_mathmedia(feed: dict) -> list[dict]:
             "source": feed["source"],
             "category": feed["category"],
             "lang": "zh",
+            "issue": issue_label,
             "published": issue.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "_guessed": False,
         })
