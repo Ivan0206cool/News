@@ -504,6 +504,46 @@
     return mathjax;
   }
 
+  // 太寬的公式縮小到剛好放得下，但最多縮到 60%，再小就看不清楚；
+  // 還是放不下的公式在自己的框裡左右滑動（見 style.css 的 .has-math）
+  var MIN_FORMULA_SCALE = 0.6;
+
+  // MathJax 會在公式上自己設定 font-size（配合周圍文字），所以縮放設在外面包的一層上
+  function fitFormulas(root) {
+    root.querySelectorAll('mjx-container[display="true"]').forEach(function (box) {
+      var wrap = box.parentNode;
+      if (!wrap.classList || !wrap.classList.contains("formula-fit")) {
+        wrap = h.el("div", { className: "formula-fit" });
+        box.parentNode.insertBefore(wrap, box);
+        wrap.appendChild(box);
+      }
+      wrap.style.fontSize = "";
+      var need = box.scrollWidth;
+      var room = wrap.clientWidth;
+      if (need > room + 1) {
+        var scale = Math.max(MIN_FORMULA_SCALE, Math.floor((room / need) * 100) / 100);
+        wrap.style.fontSize = Math.round(scale * 100) + "%";
+      }
+    });
+  }
+
+  // MathJax 4 在 typesetPromise 完成後才把公式放進畫面（字型是非同步載入的），
+  // 所以改成監看：有公式加進來時再調整寬度
+  function watchFormulas(root) {
+    var timer = null;
+    var schedule = function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () { fitFormulas(root); }, 100);
+    };
+    new MutationObserver(function (records) {
+      var added = records.some(function (r) {
+        return Array.prototype.some.call(r.addedNodes, function (n) { return n.nodeName === "MJX-CONTAINER"; });
+      });
+      if (added) schedule();
+    }).observe(root, { childList: true, subtree: true });
+    schedule();
+  }
+
   // 中文文章的段落：文字之外，數學傳播還有小標題、圖片、圖說、參考文獻
   function zhBlock(block) {
     if (typeof block === "string") return h.el("p", { className: "reader-p", text: block });
@@ -619,6 +659,7 @@
         body.replaceChildren.apply(body, zh);
         if (data.math) {
           body.classList.add("has-math");
+          watchFormulas(body);
           loadMathJax().then(function () {
             return window.MathJax.typesetPromise([body]);
           }).catch(function () {

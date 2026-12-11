@@ -631,6 +631,7 @@ body.reader-open { overflow: hidden; }
   inset: 0;
   z-index: 40;
   overflow-y: auto;
+  overflow-x: hidden;  /* 保險：就算有東西太寬，也不會讓整頁左右偏移 */
   -webkit-overflow-scrolling: touch;
   background: var(--surface);
 }
@@ -670,6 +671,7 @@ body.reader-open { overflow: hidden; }
 
 .reader-article {
   max-width: 720px;
+  overflow-wrap: anywhere;  /* 很長的網址或英文不會撐寬畫面 */
   padding-top: 20px;
   padding-bottom: max(40px, env(safe-area-inset-bottom));
 }
@@ -771,12 +773,17 @@ body.reader-open { overflow: hidden; }
   line-height: 1.6;
 }
 
-/* 太寬的公式可以左右滑動，不會撐破畫面 */
+/* 太寬的公式在自己的框裡左右滑動，不會撐破畫面。
+   有編號的公式 MathJax 會用 min-width 強制最小寬度，要蓋掉才限制得住 */
 .has-math mjx-container[display="true"] {
+  min-width: 0 !important;
   max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
 }
+
+.formula-fit { max-width: 100%; }
 
 /* 閱讀密碼 */
 .key-box {
