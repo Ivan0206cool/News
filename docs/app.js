@@ -7,6 +7,7 @@
   var CATEGORY_ORDER = ["即時", "政治", "國際", "英文", "財經", "科技", "科普", "文章", "體育", "娛樂"];
   var ALL = "全部";
   var VOCAB = "生字本";
+  var NOTES = "筆記本";
 
   var state = {
     items: [],
@@ -108,7 +109,7 @@
     var present = new Set(state.items.map(function (i) { return i.category; }));
     var cats = [ALL].concat(CATEGORY_ORDER.filter(function (c) { return present.has(c); }));
     present.forEach(function (c) { if (cats.indexOf(c) === -1) cats.push(c); });
-    cats.push(VOCAB);
+    cats.push(VOCAB, NOTES);
     if (cats.indexOf(state.category) === -1) state.category = ALL;
 
     els.categories.replaceChildren();
@@ -119,7 +120,9 @@
         className: "tab",
         role: "tab",
         "aria-selected": String(c === state.category),
-        text: c === VOCAB ? "★ 生字本" + (window.Learn && Learn.vocabCount() ? " " + Learn.vocabCount() : "") : c
+        text: c === VOCAB ? "★ 生字本" + (window.Learn && Learn.vocabCount() ? " " + Learn.vocabCount() : "")
+          : c === NOTES ? "📒 筆記本" + (window.Learn && Learn.notesCount() ? " " + Learn.notesCount() : "")
+          : c
       });
       btn.addEventListener("click", function () {
         state.category = c;
@@ -224,17 +227,27 @@
     els.meta.textContent = meta;
   }
 
+  // 生字本、筆記本是個人頁面，不是新聞列表
+  function isPersonal() {
+    return state.category === VOCAB || state.category === NOTES;
+  }
+
   function render() {
     renderCategories();
     var vocab = state.category === VOCAB;
+    var notes = state.category === NOTES;
     els.vocabBtn.setAttribute("aria-pressed", String(vocab));
     document.body.classList.toggle("view-vocab", vocab);
-    if (vocab) {
+    document.body.classList.toggle("view-notes", notes);
+    if (vocab || notes) {
       els.sources.replaceChildren();
       els.meta.textContent = "";
       els.empty.hidden = true;
       els.more.hidden = true;
-      if (window.Learn) Learn.renderVocab(els.list);
+      if (window.Learn) {
+        if (vocab) Learn.renderVocab(els.list);
+        else Learn.renderNotes(els.list);
+      }
       return;
     }
     renderSources();
@@ -255,8 +268,10 @@
       .then(function (data) {
         state.items = (data.items || []).filter(function (i) { return i.title && isHttp(i.link); });
         state.updated = data.updated || null;
-        if (state.category === VOCAB) renderCategories();  // 生字本頁面不要被自動更新打斷
+        // 生字本、筆記本頁面不要被自動更新打斷（但直接從網址打開時，第一次載入要畫出來）
+        if (isPersonal() && state.rendered) renderCategories();
         else render();
+        state.rendered = true;
       })
       .catch(function (err) {
         els.meta.textContent = "無法載入新聞資料（" + err.message + "）。如果是直接開啟檔案，請改用本機伺服器，見 README。";
@@ -271,7 +286,7 @@
     searchTimer = setTimeout(function () {
       state.query = els.search.value.trim();
       state.shown = PAGE_SIZE;
-      if (state.category === VOCAB) {
+      if (isPersonal()) {
         state.category = ALL;
         history.replaceState(null, "", location.pathname + location.search);
         render();
@@ -329,8 +344,9 @@
 
   // 收藏或移除單字時更新分頁上的數字
   document.addEventListener("vocabchange", renderCategories);
+  document.addEventListener("noteschange", renderCategories);
   // 輸入閱讀密碼後重畫列表，更新「↗ 原網站」標記
-  document.addEventListener("readerkeychange", function () { if (state.category !== VOCAB) renderList(); });
+  document.addEventListener("readerkeychange", function () { if (!isPersonal()) renderList(); });
 
   window.addEventListener("hashchange", function () {
     state.category = decodeURIComponent(location.hash.slice(1)) || ALL;

@@ -554,7 +554,7 @@ mark {
 }
 
 /* 生字本 */
-.view-vocab .toolbar { display: none; }
+.view-vocab .toolbar, .view-notes .toolbar { display: none; }
 
 .vocab-intro {
   display: flex;
@@ -1131,3 +1131,86 @@ body.reader-open { overflow: hidden; }
 }
 
 .sync-box .key-box { margin: 0; }
+
+/* ===================== 閱讀筆記（畫重點） ===================== */
+
+mark.hl {
+  background: #fde68a;
+  color: inherit;
+  border-radius: 2px;
+  cursor: pointer;
+}
+:root[data-theme="dark"] mark.hl { background: #6b5a12; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) mark.hl { background: #6b5a12; } }
+
+.hl-bar {
+  position: fixed;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 45;
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.2);
+  white-space: nowrap;
+}
+.hl-bar[hidden] { display: none; }
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  transform: translate(-50%, 20px);
+  z-index: 60;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(20, 20, 20, 0.85);
+  color: #fff;
+  font-size: 0.9rem;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s, transform 0.2s;
+}
+.toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+
+.note-card { display: block; }
+.note-title {
+  display: block;
+  margin: 6px 0 4px;
+  padding: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: left;
+  color: var(--text);
+  text-decoration: none;
+}
+.note-title:hover { color: var(--accent); }
+.note-item { padding: 10px 0; border-top: 1px dashed var(--border); }
+.note-title + .note-item { border-top: 0; }
+.note-quote {
+  margin: 0;
+  padding: 4px 0 4px 12px;
+  border-left: 4px solid #f5c518;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+.note-text { margin: 6px 0 0; color: var(--muted); white-space: pre-line; }
+.note-input {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 10px 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg, transparent);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+.note-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.note-time { margin-right: auto; font-size: 0.8rem; color: var(--muted); }

@@ -327,12 +327,14 @@
 
   function stampOf(v) { return Number(v.u) || Date.parse(v.added || "") || 0; }
 
-  function mergeLists(a, b) {
+  // 合併兩份清單：同一個鍵（生字本是 w、筆記是 id）取最後修改的版本
+  function mergeLists(a, b, key) {
+    key = key || "w";
     var map = {};
     a.concat(b).forEach(function (v) {
-      if (!v || typeof v.w !== "string" || !v.w) return;
-      var cur = map[v.w];
-      if (!cur || stampOf(v) > stampOf(cur)) map[v.w] = v;
+      if (!v || typeof v[key] !== "string" || !v[key]) return;
+      var cur = map[v[key]];
+      if (!cur || stampOf(v) > stampOf(cur)) map[v[key]] = v;
     });
     return Object.keys(map).map(function (k) { return map[k]; }).sort(function (x, y) {
       return (Date.parse(y.added || "") || 0) - (Date.parse(x.added || "") || 0);
@@ -360,7 +362,7 @@
     syncing = fetch("api/vocab", {
       method: "POST",
       headers: { "content-type": "application/json", "X-Reader-Key": readerKey() },
-      body: JSON.stringify({ items: allEntries() })
+      body: JSON.stringify({ items: allEntries(), notes: allNotes() })
     })
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (d) {
@@ -375,6 +377,7 @@
       .then(function (d) {
         // 上傳期間本機可能又有變動，所以再跟本機合併一次
         saveAll(mergeLists(allEntries(), d.items), true);
+        if (Array.isArray(d.notes)) saveNotes(mergeLists(allNotes(), d.notes, "id"), true);
         setSyncState({ at: Date.now() });
         return true;
       }, function (err) {
@@ -386,6 +389,7 @@
         syncing = null;
         if (syncAgain) { syncAgain = false; scheduleSync(); }
         if (vocabContainer && !quiz && document.body.classList.contains("view-vocab")) renderVocab(vocabContainer);
+        if (notesContainer && document.body.classList.contains("view-notes")) renderNotes(notesContainer);
         return ok;
       });
     return syncing;
@@ -403,8 +407,8 @@
   });
 
   function exportVocab() {
-    var data = JSON.stringify({ app: "news-aggregator", version: 1, exported: new Date().toISOString(), items: allEntries() }, null, 1);
-    var name = "生字本備份-" + new Date().toISOString().slice(0, 10) + ".json";
+    var data = JSON.stringify({ app: "news-aggregator", version: 2, exported: new Date().toISOString(), items: allEntries(), notes: allNotes() }, null, 1);
+    var name = "生字本與筆記備份-" + new Date().toISOString().slice(0, 10) + ".json";
     var file;
     try { file = new File([data], name, { type: "application/json" }); } catch (e) { file = null; }
     // iPhone 加到主畫面後無法直接下載，改用分享選單（可以存到「檔案」或傳給自己）
@@ -428,30 +432,33 @@
       f.text().then(function (text) {
         var data = JSON.parse(text);
         var items = Array.isArray(data) ? data : data.items;
+        var notes = Array.isArray(data.notes) ? data.notes : [];
         if (!Array.isArray(items)) throw new Error("format");
-        var before = getVocab().length;
+        var before = getVocab().length, notesBefore = getNotes().length;
         saveAll(mergeLists(allEntries(), items));
-        var after = getVocab().length;
-        alert("匯入完成：生字本從 " + before + " 個變成 " + after + " 個單字。");
+        saveNotes(mergeLists(allNotes(), notes, "id"));
+        alert("匯入完成：生字本從 " + before + " 個變成 " + getVocab().length + " 個單字，" +
+          "筆記從 " + notesBefore + " 則變成 " + getNotes().length + " 則。");
         onDone();
       }).catch(function () {
-        alert("無法讀取這個檔案，請選擇從生字本匯出的備份檔（.json）。");
+        alert("無法讀取這個檔案，請選擇從生字本或筆記本匯出的備份檔（.json）。");
       });
     });
     input.click();
   }
 
-  function syncPanel(container) {
+  function syncPanel(container, rerender) {
+    rerender = rerender || renderVocab;
     var st = syncState();
     var box = h.el("li", { className: "sync-box" });
     var status;
     var actions = [];
 
     if (!readerKey()) {
-      status = "☁️ 雲端同步未啟用：輸入閱讀密碼後，手機和電腦會共用同一本生字本。";
+      status = "☁️ 雲端同步未啟用：輸入閱讀密碼後，手機和電腦會共用同一本生字本和筆記本。";
       var setBtn = h.el("button", { type: "button", className: "pill pill-accent", text: "輸入閱讀密碼" });
       setBtn.addEventListener("click", function () {
-        box.replaceChildren(keyForm(function () { syncNow(); renderVocab(container); }, false));
+        box.replaceChildren(keyForm(function () { syncNow(); rerender(container); }, false));
       });
       actions.push(setBtn);
     } else {
@@ -462,13 +469,13 @@
       else if (st.at) status = "☁️ 已同步・" + h.timeAgo(new Date(st.at).toISOString());
       else status = "☁️ 尚未同步";
       var syncBtn = h.el("button", { type: "button", className: "pill", text: "立即同步" });
-      syncBtn.addEventListener("click", function () { syncNow(); renderVocab(container); });
+      syncBtn.addEventListener("click", function () { syncNow(); rerender(container); });
       actions.push(syncBtn);
       if (st.code === "unauthorized") {
         var fixBtn = h.el("button", { type: "button", className: "pill pill-accent", text: "重新輸入密碼" });
         fixBtn.addEventListener("click", function () {
           localStorage.removeItem(READER_KEY);
-          box.replaceChildren(keyForm(function () { syncNow(); renderVocab(container); }, true));
+          box.replaceChildren(keyForm(function () { syncNow(); rerender(container); }, true));
         });
         actions.push(fixBtn);
       }
@@ -477,7 +484,7 @@
     var exportBtn = h.el("button", { type: "button", className: "pill", text: "匯出備份" });
     exportBtn.addEventListener("click", exportVocab);
     var importBtn = h.el("button", { type: "button", className: "pill", text: "匯入備份" });
-    importBtn.addEventListener("click", function () { importVocab(function () { renderVocab(container); }); });
+    importBtn.addEventListener("click", function () { importVocab(function () { rerender(container); }); });
     actions.push(exportBtn, importBtn);
 
     box.appendChild(h.el("p", { className: "sync-status", text: status }));
@@ -746,6 +753,8 @@
     if (!reader || reader.hidden) return;
     stopSpeech();
     closeSheet();
+    hideHighlightBar(true);
+    readerCtx = null;
     reader.hidden = true;
     document.body.classList.remove("reader-open");
     if (!fromHistory && history.state && history.state.reader) history.back();
@@ -773,7 +782,7 @@
     ]);
   }
 
-  function openReader(item, link, lang) {
+  function openReader(item, link, lang, focusNote) {
     var english = lang !== "zh";
     if (!reader) {
       reader = h.el("div", { className: "reader", role: "dialog", "aria-modal": "true", "aria-label": "閱讀全文", hidden: "" });
@@ -818,7 +827,9 @@
     var body = h.el("div", { className: "reader-body" }, [
       h.el("p", { className: "sheet-loading", text: "正在載入全文…" })
     ]);
-    var hint = h.el("p", { className: "reader-hint", text: "點任何單字查中文；虛線底線是較難的字。朗讀沒有聲音時，請確認手機沒有開啟靜音模式。" });
+    var hint = h.el("p", { className: "reader-hint", text: english
+      ? "點任何單字查中文；虛線底線是較難的字。選取一段文字可以畫重點，會收進筆記本。朗讀沒有聲音時，請確認手機沒有開啟靜音模式。"
+      : "選取一段文字可以畫重點，會收進「📒 筆記本」；點螢光的地方可以加註記。" });
 
     var article = h.el("article", { className: "reader-article container" + (english ? "" : " reader-zh") }, [
       h.el("div", { className: "card-meta" }, [
@@ -827,10 +838,11 @@
         item.issue ? h.el("span", { text: item.issue }) : null
       ]),
       title,
-      english ? hint : null,
+      hint,
       body
     ]);
-    reader.replaceChildren(bar, article);
+    reader.replaceChildren(bar, article, highlightBar());
+    readerCtx = { item: item, link: link, lang: english ? "en" : "zh", body: body };
     if (english) markHard(title);
     load();
 
@@ -840,23 +852,30 @@
       if (reader.hidden) return;
       var paras = [];
       if (!english) {
-        var zh = data.paragraphs.map(zhBlock).filter(Boolean);
+        var zh = data.paragraphs.map(function (block, i) {
+          var node = zhBlock(block);
+          if (node && node.tagName !== "FIGURE") node.setAttribute("data-para", String(i));   // 畫重點用的段落編號
+          return node;
+        }).filter(Boolean);
         zh.push(sourceNote());
         body.replaceChildren.apply(body, zh);
         if (data.math) {
           body.classList.add("has-math");
           watchFormulas(body);
+          // 公式排版會改變文字內容，排好之後才畫上重點，位置才會跟畫的時候一致
           loadMathJax().then(function () {
             return window.MathJax.typesetPromise([body]);
           }).catch(function () {
             body.insertBefore(h.el("p", { className: "sheet-empty", text: "公式無法顯示，請改到原網站閱讀。" }), body.firstChild);
-          });
+          }).then(function () { applyNotes(body, link, focusNote); });
+        } else {
+          applyNotes(body, link, focusNote);
         }
         return;
       }
       var nodes = data.paragraphs.map(function (text, index) {
         var play = h.el("button", { type: "button", className: "para-play", "aria-label": "朗讀這一段", text: "▶" });
-        var p = h.el("p", { className: "reader-p en-text" }, [play]);
+        var p = h.el("p", { className: "reader-p en-text", "data-para": String(index) }, [play]);
         p.appendChild(wordify(text, "", onWord));
         play.addEventListener("click", function () {
           speakQueue([text], rate(), play, function (i) { highlight(i === -1 ? -1 : index); });
@@ -867,6 +886,7 @@
       nodes.push(sourceNote());
       body.replaceChildren.apply(body, nodes);
       markHard(body);
+      applyNotes(body, link, focusNote);
 
       function highlight(index) {
         paras.forEach(function (p, i) { p.classList.toggle("is-reading", i === index); });
@@ -1419,10 +1439,371 @@
     return h.el("div", { className: "quiz-body" }, nodes);
   }
 
+  // ---------- 閱讀筆記：畫重點、收藏金句 ----------
+  // 每則筆記 { id, link, title, src, lang, segs: [{ p: 段落編號, s, e: 段落文字中的起訖位置, t: 那段文字 }],
+  //           text: 畫起來的全文, note: 自己的註記, added, u }；刪除留下 { id, del: 1, u }，跟生字本一起同步
+
+  var NOTES_KEY = "notes";
+  var notesContainer = null;
+  var readerCtx = null;       // 目前打開的全文 { item, link, lang, body }
+  var hlBar = null;
+  var hlRange = null;         // 最後一次選取的範圍（點按鈕時選取可能已經被取消）
+  var hlHideTimer = null;
+
+  function allNotes() {
+    try { return JSON.parse(localStorage.getItem(NOTES_KEY) || "[]"); } catch (e) { return []; }
+  }
+
+  function getNotes() {
+    return allNotes().filter(function (n) { return !n.del; });
+  }
+
+  function saveNotes(list, fromSync) {
+    localStorage.setItem(NOTES_KEY, JSON.stringify(list));
+    document.dispatchEvent(new CustomEvent("noteschange"));
+    if (!fromSync) scheduleSync();
+  }
+
+  function findNote(id) {
+    return getNotes().filter(function (n) { return n.id === id; })[0] || null;
+  }
+
+  function addNote(n) {
+    n.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    n.added = new Date().toISOString();
+    n.u = Date.now();
+    var list = allNotes();
+    list.unshift(n);
+    saveNotes(list);
+    return n;
+  }
+
+  function updateNote(id, patch) {
+    var list = allNotes();
+    var n = list.filter(function (x) { return x.id === id && !x.del; })[0];
+    if (!n) return;
+    Object.keys(patch).forEach(function (k) { n[k] = patch[k]; });
+    n.u = Date.now();
+    saveNotes(list);
+  }
+
+  function removeNote(id) {
+    var list = allNotes().filter(function (x) { return x.id !== id; });
+    list.push({ id: id, del: 1, u: Date.now() });
+    saveNotes(list);
+  }
+
+  // 段落裡的文字節點（不含朗讀按鈕、公式）
+  function textNodesIn(el) {
+    var out = [];
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        return n.parentNode && n.parentNode.closest && n.parentNode.closest("button, mjx-container")
+          ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    while (walker.nextNode()) out.push(walker.currentNode);
+    return out;
+  }
+
+  function blockText(el) {
+    return textNodesIn(el).map(function (n) { return n.data; }).join("");
+  }
+
+  // 把選取範圍換成「第幾段的第幾個字到第幾個字」，跨段落時每段各一筆
+  function rangeToSegs(range, body) {
+    var segs = [];
+    body.querySelectorAll("[data-para]").forEach(function (el) {
+      if (!range.intersectsNode(el)) return;
+      var pos = 0, s = -1, e = -1;
+      textNodesIn(el).forEach(function (n) {
+        if (range.intersectsNode(n)) {
+          var a = n === range.startContainer ? range.startOffset : 0;
+          var b = n === range.endContainer ? range.endOffset : n.length;
+          if (b > a) {
+            if (s < 0) s = pos + a;
+            e = pos + b;
+          }
+        }
+        pos += n.length;
+      });
+      if (s < 0) return;
+      var full = blockText(el);
+      while (s < e && /\s/.test(full.charAt(s))) s++;
+      while (e > s && /\s/.test(full.charAt(e - 1))) e--;
+      if (e > s) segs.push({ p: Number(el.getAttribute("data-para")), s: s, e: e, t: full.slice(s, e) });
+    });
+    return segs;
+  }
+
+  // 在段落的 [s, e) 範圍畫上螢光（跨過單字的 <span> 時，每個文字節點各包一個 <mark>）
+  function markRange(el, s, e, id) {
+    var pos = 0, pieces = [];
+    textNodesIn(el).forEach(function (n) {
+      var a = Math.max(s, pos), b = Math.min(e, pos + n.length);
+      if (b > a) pieces.push([n, a - pos, b - pos]);
+      pos += n.length;
+    });
+    pieces.forEach(function (x) {
+      var node = x[0];
+      if (x[2] < node.length) node.splitText(x[2]);
+      if (x[1] > 0) node = node.splitText(x[1]);
+      var mark = h.el("mark", { className: "hl", "data-note": id });
+      node.parentNode.insertBefore(mark, node);
+      mark.appendChild(node);
+    });
+  }
+
+  function unmark(body, id) {
+    body.querySelectorAll('mark[data-note="' + id + '"]').forEach(function (m) {
+      var parent = m.parentNode;
+      while (m.firstChild) parent.insertBefore(m.firstChild, m);
+      parent.removeChild(m);
+      parent.normalize();
+    });
+  }
+
+  function applyNote(body, n) {
+    (n.segs || []).forEach(function (seg) {
+      var el = body.querySelector('[data-para="' + seg.p + '"]');
+      if (!el) return;
+      var full = blockText(el);
+      var s = seg.s, e = seg.e;
+      // 文章內容稍有變動時，改用文字找位置；找不到就不畫（筆記本裡還是看得到）
+      if (full.slice(s, e) !== seg.t) {
+        s = full.indexOf(seg.t);
+        if (s < 0) return;
+        e = s + seg.t.length;
+      }
+      markRange(el, s, e, n.id);
+    });
+  }
+
+  function applyNotes(body, link, focusId) {
+    if (!readerCtx || readerCtx.body !== body) return;
+    getNotes().forEach(function (n) { if (n.link === link) applyNote(body, n); });
+    if (focusId) {
+      var m = body.querySelector('mark[data-note="' + focusId + '"]');
+      if (m) setTimeout(function () { m.scrollIntoView({ block: "center", behavior: "smooth" }); }, 50);
+    }
+  }
+
+  function highlightBar() {
+    var mark = h.el("button", { type: "button", className: "pill pill-accent", text: "🖍 畫重點" });
+    var withNote = h.el("button", { type: "button", className: "pill", text: "📝 畫重點並加註記" });
+    [mark, withNote].forEach(function (b) {
+      // 桌機上按下按鈕時不要取消選取
+      b.addEventListener("mousedown", function (e) { e.preventDefault(); });
+    });
+    mark.addEventListener("click", function () { saveHighlight(false); });
+    withNote.addEventListener("click", function () { saveHighlight(true); });
+    hlBar = h.el("div", { className: "hl-bar", hidden: "" }, [mark, withNote]);
+    return hlBar;
+  }
+
+  function hideHighlightBar(now) {
+    clearTimeout(hlHideTimer);
+    if (now) {
+      hlRange = null;
+      if (hlBar) hlBar.hidden = true;
+      return;
+    }
+    // 手機上點按鈕的瞬間選取會先被取消，所以晚一點再收起來
+    hlHideTimer = setTimeout(function () { hideHighlightBar(true); }, 600);
+  }
+
+  document.addEventListener("selectionchange", function () {
+    if (!readerCtx || !hlBar) return;
+    var sel = window.getSelection();
+    if (sel && sel.rangeCount && !sel.isCollapsed) {
+      var range = sel.getRangeAt(0);
+      if (readerCtx.body.contains(range.commonAncestorContainer) && rangeToSegs(range, readerCtx.body).length) {
+        clearTimeout(hlHideTimer);
+        hlRange = range.cloneRange();
+        hlBar.hidden = false;
+        return;
+      }
+    }
+    if (!hlBar.hidden) hideHighlightBar(false);
+  });
+
+  function saveHighlight(askNote) {
+    var ctx = readerCtx;
+    if (!ctx || !hlRange) return;
+    var segs = rangeToSegs(hlRange, ctx.body);
+    var sel = window.getSelection();
+    if (sel) sel.removeAllRanges();
+    hideHighlightBar(true);
+    if (!segs.length) return;
+    var n = addNote({
+      link: ctx.link, title: ctx.item.title, src: ctx.item.source || "", lang: ctx.lang,
+      segs: segs, text: segs.map(function (x) { return x.t; }).join("\n"), note: ""
+    });
+    applyNote(ctx.body, n);
+    if (askNote) showNoteSheet(n.id);
+    else toast("已收進筆記本");
+  }
+
+  var toastEl = null, toastTimer = null;
+  function toast(text) {
+    if (!toastEl) {
+      toastEl = h.el("div", { className: "toast", role: "status" });
+      document.body.appendChild(toastEl);
+    }
+    toastEl.textContent = text;
+    toastEl.classList.add("is-on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove("is-on"); }, 1800);
+  }
+
+  // 點螢光的地方：看重點、寫註記、取消重點
+  function showNoteSheet(id) {
+    var n = findNote(id);
+    if (!n) return;
+    ensureSheet();
+    sheet.hidden = false;
+    var area = h.el("textarea", { className: "note-input", rows: "4", placeholder: "寫下你的想法（可以留白）", "aria-label": "註記" });
+    area.value = n.note || "";
+    var save = h.el("button", { type: "button", className: "pill pill-accent", text: "儲存" });
+    save.addEventListener("click", function () {
+      updateNote(id, { note: area.value.trim() });
+      closeSheet();
+      toast("已儲存註記");
+    });
+    var del = h.el("button", { type: "button", className: "pill", text: "取消重點" });
+    del.addEventListener("click", function () {
+      if (!confirm("取消這段重點？筆記本裡的這則也會刪除。")) return;
+      removeNote(id);
+      if (readerCtx) unmark(readerCtx.body, id);
+      closeSheet();
+    });
+    sheetBody.replaceChildren(
+      h.el("h3", { className: "sheet-word", text: "📒 重點" }),
+      h.el("blockquote", { className: "note-quote" + (n.lang === "en" ? " en-text" : ""), text: n.text }),
+      area,
+      h.el("div", { className: "sheet-actions" }, [save, del])
+    );
+  }
+
+  // 中文文章點螢光就打開註記；英文文章點單字仍然是查字典，從筆記本編輯註記
+  document.addEventListener("click", function (e) {
+    if (!readerCtx || readerCtx.lang === "en") return;
+    var m = e.target.closest && e.target.closest("mark.hl");
+    if (!m || !readerCtx.body.contains(m)) return;
+    var sel = window.getSelection();
+    if (sel && !sel.isCollapsed) return;
+    showNoteSheet(m.getAttribute("data-note"));
+  });
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(function () { toast("已複製"); }, function () { toast("無法複製"); });
+    }
+    toast("這個瀏覽器不支援複製");
+    return Promise.resolve();
+  }
+
+  function renderNotes(container) {
+    notesContainer = container;
+    autoSync(10000);
+    var notes = getNotes();
+    var nodes = [];
+
+    // 依文章分組，最近畫過重點的文章排前面
+    var groups = [], byLink = {};
+    notes.forEach(function (n) {
+      if (!byLink[n.link]) {
+        byLink[n.link] = { link: n.link, title: n.title, src: n.src, lang: n.lang, notes: [] };
+        groups.push(byLink[n.link]);
+      }
+      byLink[n.link].notes.push(n);
+    });
+
+    nodes.push(h.el("li", { className: "vocab-intro" }, [
+      h.el("p", { text: notes.length
+        ? "共 " + notes.length + " 則重點，來自 " + groups.length + " 篇文章。"
+        : "還沒有筆記。在「閱讀全文」畫面選取一段文字，按「🖍 畫重點」，就會收進這裡。" })
+    ]));
+    nodes.push(syncPanel(container, renderNotes));
+
+    groups.forEach(function (g) {
+      var head;
+      if (readerKey() && canRead(g.link)) {
+        head = h.el("button", { type: "button", className: "note-title link-btn", text: g.title });
+        head.addEventListener("click", function () {
+          openReader({ title: g.title, source: g.src }, g.link, g.lang, g.notes[0].id);
+        });
+      } else {
+        head = h.el("a", { className: "note-title", href: g.link, target: "_blank", rel: "noopener noreferrer", text: g.title + " ↗" });
+      }
+
+      var items = g.notes.slice().sort(function (a, b) {
+        var pa = a.segs && a.segs[0] ? a.segs[0].p * 1e6 + a.segs[0].s : 0;
+        var pb = b.segs && b.segs[0] ? b.segs[0].p * 1e6 + b.segs[0].s : 0;
+        return pa - pb;   // 同一篇文章照文章裡的順序排
+      }).map(function (n) {
+        var noteBox = h.el("div", { className: "note-own" });
+        var fillOwn = function () {
+          noteBox.replaceChildren();
+          if (n.note) noteBox.appendChild(h.el("p", { className: "note-text", text: "💭 " + n.note }));
+        };
+        fillOwn();
+
+        var edit = h.el("button", { type: "button", className: "pill", text: n.note ? "📝 改註記" : "📝 註記" });
+        edit.addEventListener("click", function () {
+          var area = h.el("textarea", { className: "note-input", rows: "3", placeholder: "寫下你的想法（可以留白）", "aria-label": "註記" });
+          area.value = n.note || "";
+          var save = h.el("button", { type: "button", className: "pill pill-accent", text: "儲存" });
+          save.addEventListener("click", function () {
+            updateNote(n.id, { note: area.value.trim() });
+            renderNotes(container);
+          });
+          var cancel = h.el("button", { type: "button", className: "pill", text: "取消" });
+          cancel.addEventListener("click", fillOwn);
+          noteBox.replaceChildren(area, h.el("div", { className: "sync-actions" }, [save, cancel]));
+          area.focus();
+        });
+        var copy = h.el("button", { type: "button", className: "pill", text: "📋 複製" });
+        copy.addEventListener("click", function () {
+          copyText(n.text + (n.note ? "\n💭 " + n.note : "") + "\n—— " + g.title + "（" + g.src + "）\n" + g.link);
+        });
+        var del = h.el("button", { type: "button", className: "pill", text: "刪除" });
+        del.addEventListener("click", function () {
+          if (!confirm("刪除這則重點？")) return;
+          removeNote(n.id);
+          renderNotes(container);
+        });
+
+        return h.el("div", { className: "note-item" }, [
+          h.el("blockquote", { className: "note-quote" + (n.lang === "en" ? " en-text" : ""), text: n.text }),
+          noteBox,
+          h.el("div", { className: "note-actions" }, [
+            h.el("time", { className: "note-time", datetime: n.added, title: h.fullTime(n.added), text: h.timeAgo(n.added) }),
+            edit, copy, del
+          ])
+        ]);
+      });
+
+      nodes.push(h.el("li", { className: "card note-card" }, [
+        h.el("div", { className: "card-body" }, [
+          h.el("div", { className: "card-meta" }, [
+            h.el("span", { className: "badge", text: g.src || "文章" }),
+            g.lang === "en" ? h.el("span", { className: "badge badge-en", text: "EN" }) : null
+          ]),
+          head
+        ].concat(items))
+      ]));
+    });
+
+    container.replaceChildren.apply(container, nodes);
+  }
+
   window.Learn = {
     init: function (helpers) { h = helpers; setTimeout(autoSync, 1500); },
     renderCard: renderCard,
     renderVocab: renderVocab,
+    renderNotes: renderNotes,
+    notesCount: function () { return getNotes().length; },
     canRead: canRead,
     hasReaderKey: function () { return !!readerKey(); },
     externalTag: externalTag,
