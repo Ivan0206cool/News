@@ -393,8 +393,8 @@
 
   // 打開 App、從背景回來時同步（最多每分鐘一次）
   var lastAutoSync = 0;
-  function autoSync() {
-    if (!readerKey() || Date.now() - lastAutoSync < 60000) return;
+  function autoSync(minGap) {
+    if (!readerKey() || Date.now() - lastAutoSync < (minGap || 60000)) return;
     lastAutoSync = Date.now();
     syncNow();
   }
@@ -1098,6 +1098,7 @@
   function renderVocab(container) {
     vocabContainer = container;
     if (quiz) { renderQuiz(container); return; }
+    autoSync(10000);
     var list = getVocab();
     var due = dueWords();
     var nodes = [];
