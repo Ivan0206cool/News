@@ -195,6 +195,7 @@
       el("div", { className: "card-body" }, [
         el("div", { className: "card-meta" }, [
           el("span", { className: "badge", text: item.source }),
+          window.Learn ? Learn.externalTag(item.link) : null,
           el("span", { text: item.category }),
           el("span", { text: "·" }),
           // 季刊（數學傳播）顯示哪一年第幾季，「幾個月前」對季刊沒有意義
@@ -328,6 +329,8 @@
 
   // 收藏或移除單字時更新分頁上的數字
   document.addEventListener("vocabchange", renderCategories);
+  // 輸入閱讀密碼後重畫列表，更新「↗ 原網站」標記
+  document.addEventListener("readerkeychange", function () { if (state.category !== VOCAB) renderList(); });
 
   window.addEventListener("hashchange", function () {
     state.category = decodeURIComponent(location.hash.slice(1)) || ALL;

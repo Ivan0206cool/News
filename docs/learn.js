@@ -762,6 +762,7 @@
       var v = input.value.trim();
       if (!v) return;
       localStorage.setItem(READER_KEY, v);
+      document.dispatchEvent(new Event("readerkeychange"));
       onSaved();
     });
     return h.el("div", { className: "key-box" }, [
@@ -910,6 +911,12 @@
     return parseInt(localStorage.getItem(LEVEL_KEY) || "2", 10);
   }
 
+  // 已輸入閱讀密碼時，標出不能在 App 內閱讀、點了會開原網站的文章（沒有密碼時全部都開原網站，不用標）
+  function externalTag(link) {
+    if (!readerKey() || canRead(link)) return null;
+    return h.el("span", { className: "badge badge-ext", text: "↗ 原網站", title: "這個網站不支援 App 內閱讀，會開啟原網站" });
+  }
+
   function renderCard(item, query) {
     var levels = item.levels && item.levels.length ? item.levels : null;
     var current = levels
@@ -983,6 +990,7 @@
         h.el("div", { className: "card-meta" }, [
           h.el("span", { className: "badge", text: item.source }),
           h.el("span", { className: "badge badge-en", text: "EN" }),
+          externalTag(item.link),
           h.el("span", { text: "·" }),
           h.el("time", { datetime: item.published, title: h.fullTime(item.published), text: h.timeAgo(item.published) })
         ]),
@@ -1417,6 +1425,7 @@
     renderVocab: renderVocab,
     canRead: canRead,
     hasReaderKey: function () { return !!readerKey(); },
+    externalTag: externalTag,
     openReader: openReader,
     vocabCount: function () { return getVocab().length; }
   };

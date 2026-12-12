@@ -324,6 +324,14 @@ mark {
   color: var(--accent);
 }
 
+/* 點了會開原網站（不支援 App 內閱讀） */
+.badge-ext {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-weight: 500;
+}
+
 .en-text {
   font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;
 }
