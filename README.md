@@ -38,6 +38,20 @@
   - 🃏 中 → 英：看中文和挖空例句想英文，翻面時會念出單字
   - 🎯 猜字遊戲：看中文意思一次猜一個字母，錯 6 次就輸
 
+### 生字本雲端同步與備份
+
+- **雲端同步**：輸入閱讀密碼的裝置會自動同步生字本與複習紀錄（打開 App、收藏或測驗後 3 秒、切到生字本時）。
+  以單字為單位合併，取最後修改的版本；刪除的字會留下紀錄，不會在其他裝置上復活
+- **匯出／匯入備份**：生字本頁面可以把整本匯出成 `.json` 檔，或從備份檔匯入（與現有內容合併，不會覆蓋）
+
+雲端資料存在 Cloudflare KV，需要在 Cloudflare 後台設定一次：
+1. **Workers & Pages → KV**（或 Storage & Databases → KV）→ 建立命名空間，例如 `news-vocab`
+2. **Workers & Pages → news-aggregator → Settings → Bindings** → 新增 **KV namespace**，
+   變數名稱 `VOCAB_KV`，選剛才建立的命名空間
+3. 重新部署一次（`gh workflow run update-news.yml`）
+
+API 是 `functions/api/vocab.js`，與閱讀全文共用 `lib/auth.js` 的密碼檢查。
+
 字典資料來自 [ECDICT](https://github.com/skywind3000/ECDICT)（MIT 授權），由 `scripts/build_dict.py` 轉成繁體中文，
 放在 `docs/data/dict/`，查字時只載入需要的字母分檔。
 

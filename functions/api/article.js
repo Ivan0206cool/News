@@ -7,6 +7,7 @@
 // 沒設定 READER_KEY 時一律拒絕。
 
 import { extractArticle, isAllowed } from "../../lib/extract.js";
+import { checkOwner } from "../../lib/auth.js";
 
 const USER_AGENT = "Mozilla/5.0 (compatible; NewsAggregatorReader/1.0; +https://news-aggregator-cjk.pages.dev)";
 const MAX_HTML = 3 * 1024 * 1024;
@@ -22,25 +23,9 @@ function json(data, status = 200, cacheControl = "no-store") {
   });
 }
 
-// 固定時間比較，避免從回應時間猜出密碼
-function safeEqual(a, b) {
-  const enc = new TextEncoder();
-  const x = enc.encode(a);
-  const y = enc.encode(b);
-  let diff = x.length ^ y.length;
-  for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] || 0) ^ (y[i] || 0);
-  return diff === 0;
-}
-
 export async function onRequestGet({ request, env, waitUntil }) {
-  const expected = env.READER_KEY || "";
-  const given = request.headers.get("x-reader-key") || "";
-  if (!expected) {
-    return json({ error: "not_configured", message: "網站尚未設定閱讀密碼" }, 503);
-  }
-  if (!safeEqual(given, expected)) {
-    return json({ error: "unauthorized", message: "閱讀全文只限網站擁有者使用" }, 401);
-  }
+  const denied = checkOwner(request, env);
+  if (denied) return json({ error: denied.error, message: denied.message }, denied.status);
 
   const target = new URL(request.url).searchParams.get("url") || "";
   if (!isAllowed(target)) {

@@ -1101,3 +1101,25 @@ body.reader-open { overflow: hidden; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .hang-key.hit { background: #14532d; border-color: #166534; color: #bbf7d0; }
 }
+
+/* 生字本：雲端同步與備份 */
+.sync-box {
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.sync-status {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sync-box .key-box { margin: 0; }

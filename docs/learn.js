@@ -268,13 +268,21 @@
 
   // ---------- 生字本 ----------
 
-  function getVocab() {
+  // 儲存格式：每個字 { w, …, u: 最後修改時間 }；刪除的字留下 { w, del: 1, u }，
+  // 雲端同步時才知道它是「被刪除」而不是「還沒同步」（合併規則見 functions/api/vocab.js）
+
+  function allEntries() {
     try { return JSON.parse(localStorage.getItem(VOCAB_KEY) || "[]"); } catch (e) { return []; }
   }
 
-  function saveVocab(list) {
+  function getVocab() {
+    return allEntries().filter(function (v) { return !v.del; });
+  }
+
+  function saveAll(list, fromSync) {
     localStorage.setItem(VOCAB_KEY, JSON.stringify(list));
     document.dispatchEvent(new CustomEvent("vocabchange"));
+    if (!fromSync) scheduleSync();
   }
 
   function hasWord(word) {
@@ -282,23 +290,199 @@
   }
 
   function updateWord(word, patch) {
-    var list = getVocab();
-    var v = list.filter(function (x) { return x.w === word; })[0];
+    var list = allEntries();
+    var v = list.filter(function (x) { return x.w === word && !x.del; })[0];
     if (!v) return;
     Object.keys(patch).forEach(function (k) { v[k] = patch[k]; });
-    saveVocab(list);
+    v.u = Date.now();
+    saveAll(list);
+  }
+
+  function removeWord(word) {
+    var list = allEntries().filter(function (x) { return x.w !== word; });
+    list.push({ w: word, del: 1, u: Date.now() });
+    saveAll(list);
   }
 
   function toggleWord(data) {
-    var list = getVocab();
-    var idx = list.findIndex(function (v) { return v.w === data.w; });
-    if (idx === -1) list.unshift(data);
-    else list.splice(idx, 1);
-    saveVocab(list);
-    if (idx === -1) {
-      fetchEntry(data.w).then(function (e) { updateWord(data.w, { ex: e.examples }); });
+    if (hasWord(data.w)) {
+      removeWord(data.w);
+      return false;
     }
-    return idx === -1;
+    var list = allEntries().filter(function (x) { return x.w !== data.w; });   // 去掉舊的刪除紀錄
+    data.u = Date.now();
+    list.unshift(data);
+    saveAll(list);
+    fetchEntry(data.w).then(function (e) { updateWord(data.w, { ex: e.examples }); });
+    return true;
+  }
+
+  // ---------- 生字本雲端同步與備份 ----------
+
+  var SYNC_STATE_KEY = "vocabSync";
+  var syncTimer = null;
+  var syncing = null;
+  var syncAgain = false;
+  var vocabContainer = null;
+
+  function stampOf(v) { return Number(v.u) || Date.parse(v.added || "") || 0; }
+
+  function mergeLists(a, b) {
+    var map = {};
+    a.concat(b).forEach(function (v) {
+      if (!v || typeof v.w !== "string" || !v.w) return;
+      var cur = map[v.w];
+      if (!cur || stampOf(v) > stampOf(cur)) map[v.w] = v;
+    });
+    return Object.keys(map).map(function (k) { return map[k]; }).sort(function (x, y) {
+      return (Date.parse(y.added || "") || 0) - (Date.parse(x.added || "") || 0);
+    });
+  }
+
+  function syncState() {
+    try { return JSON.parse(localStorage.getItem(SYNC_STATE_KEY) || "{}"); } catch (e) { return {}; }
+  }
+
+  function setSyncState(st) {
+    localStorage.setItem(SYNC_STATE_KEY, JSON.stringify(st));
+  }
+
+  function scheduleSync() {
+    if (!readerKey()) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(syncNow, 3000);
+  }
+
+  function syncNow() {
+    if (!readerKey()) return Promise.resolve(false);
+    if (syncing) { syncAgain = true; return syncing; }
+    clearTimeout(syncTimer);
+    syncing = fetch("api/vocab", {
+      method: "POST",
+      headers: { "content-type": "application/json", "X-Reader-Key": readerKey() },
+      body: JSON.stringify({ items: allEntries() })
+    })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (d) {
+          if (!r.ok || !Array.isArray(d.items)) {
+            var err = new Error(d.message || "伺服器回應 " + r.status);
+            err.code = d.error || "";
+            throw err;
+          }
+          return d;
+        });
+      })
+      .then(function (d) {
+        // 上傳期間本機可能又有變動，所以再跟本機合併一次
+        saveAll(mergeLists(allEntries(), d.items), true);
+        setSyncState({ at: Date.now() });
+        return true;
+      }, function (err) {
+        var st = syncState();
+        setSyncState({ at: st.at || 0, error: err.message || "沒有網路連線", code: err.code || "" });
+        return false;
+      })
+      .then(function (ok) {
+        syncing = null;
+        if (syncAgain) { syncAgain = false; scheduleSync(); }
+        if (vocabContainer && !quiz && document.body.classList.contains("view-vocab")) renderVocab(vocabContainer);
+        return ok;
+      });
+    return syncing;
+  }
+
+  // 打開 App、從背景回來時同步（最多每分鐘一次）
+  var lastAutoSync = 0;
+  function autoSync() {
+    if (!readerKey() || Date.now() - lastAutoSync < 60000) return;
+    lastAutoSync = Date.now();
+    syncNow();
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") autoSync();
+  });
+
+  function exportVocab() {
+    var data = JSON.stringify({ app: "news-aggregator", version: 1, exported: new Date().toISOString(), items: allEntries() }, null, 1);
+    var name = "生字本備份-" + new Date().toISOString().slice(0, 10) + ".json";
+    var file;
+    try { file = new File([data], name, { type: "application/json" }); } catch (e) { file = null; }
+    // iPhone 加到主畫面後無法直接下載，改用分享選單（可以存到「檔案」或傳給自己）
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: name }).catch(function () {});
+      return;
+    }
+    var url = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+    var a = h.el("a", { href: url, download: name });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+  }
+
+  function importVocab(onDone) {
+    var input = h.el("input", { type: "file", accept: "application/json,.json" });
+    input.addEventListener("change", function () {
+      var f = input.files && input.files[0];
+      if (!f) return;
+      f.text().then(function (text) {
+        var data = JSON.parse(text);
+        var items = Array.isArray(data) ? data : data.items;
+        if (!Array.isArray(items)) throw new Error("format");
+        var before = getVocab().length;
+        saveAll(mergeLists(allEntries(), items));
+        var after = getVocab().length;
+        alert("匯入完成：生字本從 " + before + " 個變成 " + after + " 個單字。");
+        onDone();
+      }).catch(function () {
+        alert("無法讀取這個檔案，請選擇從生字本匯出的備份檔（.json）。");
+      });
+    });
+    input.click();
+  }
+
+  function syncPanel(container) {
+    var st = syncState();
+    var box = h.el("li", { className: "sync-box" });
+    var status;
+    var actions = [];
+
+    if (!readerKey()) {
+      status = "☁️ 雲端同步未啟用：輸入閱讀密碼後，手機和電腦會共用同一本生字本。";
+      var setBtn = h.el("button", { type: "button", className: "pill pill-accent", text: "輸入閱讀密碼" });
+      setBtn.addEventListener("click", function () {
+        box.replaceChildren(keyForm(function () { syncNow(); renderVocab(container); }, false));
+      });
+      actions.push(setBtn);
+    } else {
+      if (syncing) status = "☁️ 同步中…";
+      else if (st.code === "unauthorized") status = "⚠️ 閱讀密碼不正確，無法同步。";
+      else if (st.code === "kv_missing") status = "⚠️ 雲端儲存空間（KV）尚未設定，暫時無法同步。";
+      else if (st.error) status = "⚠️ 同步失敗：" + st.error + (st.at ? "（上次成功：" + h.timeAgo(new Date(st.at).toISOString()) + "）" : "");
+      else if (st.at) status = "☁️ 已同步・" + h.timeAgo(new Date(st.at).toISOString());
+      else status = "☁️ 尚未同步";
+      var syncBtn = h.el("button", { type: "button", className: "pill", text: "立即同步" });
+      syncBtn.addEventListener("click", function () { syncNow(); renderVocab(container); });
+      actions.push(syncBtn);
+      if (st.code === "unauthorized") {
+        var fixBtn = h.el("button", { type: "button", className: "pill pill-accent", text: "重新輸入密碼" });
+        fixBtn.addEventListener("click", function () {
+          localStorage.removeItem(READER_KEY);
+          box.replaceChildren(keyForm(function () { syncNow(); renderVocab(container); }, true));
+        });
+        actions.push(fixBtn);
+      }
+    }
+
+    var exportBtn = h.el("button", { type: "button", className: "pill", text: "匯出備份" });
+    exportBtn.addEventListener("click", exportVocab);
+    var importBtn = h.el("button", { type: "button", className: "pill", text: "匯入備份" });
+    importBtn.addEventListener("click", function () { importVocab(function () { renderVocab(container); }); });
+    actions.push(exportBtn, importBtn);
+
+    box.appendChild(h.el("p", { className: "sync-status", text: status }));
+    box.appendChild(h.el("div", { className: "sync-actions" }, actions));
+    return box;
   }
 
   // ---------- 單字卡（底部彈出） ----------
@@ -912,6 +1096,7 @@
   }
 
   function renderVocab(container) {
+    vocabContainer = container;
     if (quiz) { renderQuiz(container); return; }
     var list = getVocab();
     var due = dueWords();
@@ -919,10 +1104,11 @@
 
     var intro = h.el("li", { className: "vocab-intro" }, [
       h.el("p", { text: list.length
-        ? "共 " + list.length + " 個單字，今天要複習 " + due.length + " 個。資料存在這支手機的瀏覽器裡。"
+        ? "共 " + list.length + " 個單字，今天要複習 " + due.length + " 個。"
         : "還沒有收藏的單字。到「英文」分頁點任何一個單字，就能查中文並加入生字本。" })
     ]);
     nodes.push(intro);
+    nodes.push(syncPanel(container));
 
     if (list.length) {
       var pool = due.length ? due : list;
@@ -956,7 +1142,7 @@
       var removeBtn = h.el("button", { type: "button", className: "pill", text: "移除" });
       removeBtn.addEventListener("click", function () {
         if (!confirm("從生字本移除「" + v.w + "」？")) return;
-        saveVocab(getVocab().filter(function (x) { return x.w !== v.w; }));
+        removeWord(v.w);
         renderVocab(container);
       });
 
@@ -1225,7 +1411,7 @@
   }
 
   window.Learn = {
-    init: function (helpers) { h = helpers; },
+    init: function (helpers) { h = helpers; setTimeout(autoSync, 1500); },
     renderCard: renderCard,
     renderVocab: renderVocab,
     canRead: canRead,
