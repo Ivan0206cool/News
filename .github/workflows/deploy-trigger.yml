@@ -1,6 +1,6 @@
 name: 部署排程觸發器
 
-# 把 trigger/ 裡的 Cloudflare Worker 部署上去，它每小時會觸發「更新新聞」workflow。
+# 把 trigger/ 裡的 Cloudflare Worker 部署上去，它每 2 小時會觸發「更新新聞」workflow。
 on:
   workflow_dispatch:
   push:

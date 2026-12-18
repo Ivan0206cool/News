@@ -15,7 +15,7 @@
 - **搜尋**：即時搜尋標題與摘要，符合的文字會標示出來（按 `/` 可直接跳到搜尋框）
 - **深色模式**：預設跟隨系統，也可以手動切換
 - **可安裝成 App**：手機「加入主畫面」後有專屬圖示、全螢幕開啟，沒網路時也能看上次讀到的新聞
-- **自動更新**：Cloudflare Worker 每 15 分鐘觸發 GitHub Actions 抓一次新聞；網頁開著時每 10 分鐘重新讀取
+- **自動更新**：Cloudflare Worker 每 2 小時觸發 GitHub Actions 抓一次新聞；網頁開著時每 10 分鐘重新讀取
 - 新聞保留最近 72 小時，科普與文章保留 30 天（數學傳播是季刊，保留 200 天）；某個來源暫時抓不到時，已抓到的內容不會消失
 
 ## 用英文新聞學英文
@@ -93,7 +93,7 @@ scripts/build_dict.py           把 ECDICT 轉成繁體中文字典（需要 ope
 promo/                          使用說明圖（不會部署到網站）
 functions/api/article.js        閱讀全文 API（Cloudflare Pages Function）
 lib/extract.js                  從新聞網頁擷取內文段落
-trigger/                        每 15 分鐘觸發更新新聞的 Cloudflare Worker（Cron Trigger）
+trigger/                        每 2 小時觸發更新新聞的 Cloudflare Worker（Cron Trigger）
 docs/                           網站本體（純 HTML / CSS / JS，不需要建置）
   index.html  style.css  app.js
   learn.js                      英文學習功能（查字、朗讀、生字本）
@@ -143,7 +143,7 @@ python -m http.server 8000 -d docs    # 啟動本機伺服器
 ### 自動更新（Cloudflare Worker）
 
 GitHub 內建的 `schedule` 排程常延遲或整段跳過，所以改用 `trigger/` 裡的 Cloudflare Worker：
-它用 Cron Trigger 每 15 分鐘（每小時第 7、22、37、52 分鐘）呼叫 GitHub API，執行一次 `update-news.yml`。只需要設定一次：
+它用 Cron Trigger 每 2 小時（UTC 偶數點的第 7 分鐘）呼叫 GitHub API，執行一次 `update-news.yml`。只需要設定一次：
 
 1. GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**：
    Repository access 只選這個 repo，Permissions 的 **Actions** 設為 **Read and write**，建立後複製 token
@@ -157,7 +157,7 @@ GitHub 內建的 `schedule` 排程常延遲或整段跳過，所以改用 `trigg
 
 > 也可以用 GitHub Pages（Settings → Pages，選 `main` 分支的 `/docs`），但私人 repo 需要 GitHub Pro 等付費方案。
 
-這個 repo 是公開的，GitHub Actions 不限分鐘數、免費。如果改回私人 repo，每月只有 2000 分鐘免費額度，每次執行約 1 至 2 分鐘，每 15 分鐘一次會超過額度，要把 `trigger/wrangler.toml` 的 `crons` 改回每小時一次（`7 * * * *`）。
+這個 repo 是私人的，GitHub Actions 每月只有 2000 分鐘免費額度（和其他私人 repo 共用）。每次執行約 1 分鐘，每 15 分鐘一次一個月約 3000 分鐘，會超過額度，所以排程是每 2 小時一次（一個月約 400 分鐘）。要調整頻率，改 `trigger/wrangler.toml` 的 `crons`。
 
 ## 加到手機主畫面
 

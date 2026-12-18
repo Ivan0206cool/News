@@ -1,7 +1,7 @@
 name: 更新新聞
 
 on:
-  # 每小時的更新由 Cloudflare Worker（trigger/）呼叫 workflow_dispatch 觸發。
+  # 每 2 小時的更新由 Cloudflare Worker（trigger/）呼叫 workflow_dispatch 觸發。
   # GitHub 內建的 schedule 不可靠（常延遲或整段跳過），所以不用。
   workflow_dispatch:       # 也可在 Actions 頁面手動執行
     inputs:

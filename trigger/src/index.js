@@ -1,4 +1,4 @@
-// Cloudflare Cron Trigger：每小時呼叫 GitHub API，手動執行一次「更新新聞」workflow。
+// Cloudflare Cron Trigger：每 2 小時呼叫 GitHub API，手動執行一次「更新新聞」workflow。
 
 export default {
   async scheduled(event, env, ctx) {
