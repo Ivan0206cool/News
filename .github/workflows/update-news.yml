@@ -37,11 +37,11 @@ jobs:
     timeout-minutes: 10
     steps:
       # 排隊等太久時，觸發當下的版本可能已經過時，一律從 main 最新版本開始
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -86,7 +86,7 @@ jobs:
             echo "尚未設定 Cloudflare secrets，跳過部署"
           fi
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.cf.outputs.enabled == 'true'
         with:
           node-version: "22"
